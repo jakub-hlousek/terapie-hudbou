@@ -1,0 +1,12 @@
+{
+  "rules": {
+    "sessions": {
+      "$code": {
+        ".read": true,
+        "state": { ".write": true },
+        "participants": { "$pid": { ".write": true } },
+        "responses": { "$pid": { ".write": true } }
+      }
+    }
+  }
+}

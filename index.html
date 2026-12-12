@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Terapie hudbou</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="mobile">
+  <header><span class="brand" id="brand">Terapie hudbou</span><span class="muted small" id="who"></span></header>
+  <main id="app"><div class="card center muted">Načítám…</div></main>
+</div>
+<script type="module">
+import { db, configured, ref, onValue, set, update, serverTimestamp, songs, appTitle,
+  stepKey, cleanCode, splitWords, esc, EMOTIONS, notConfiguredHtml } from "./common.js";
+
+const app = document.getElementById("app");
+document.getElementById("brand").textContent = appTitle;
+const params = new URLSearchParams(location.search);
+let code = cleanCode(params.get("s"));
+
+
+function askCode() {
+  app.innerHTML = `<div class="card"><h2>Připojit se</h2>
+    <p class="muted">Zadej kód, který vidíš na plátně.</p>
+    <input id="c" type="text" autocomplete="off" placeholder="např. ABCD" style="text-transform:uppercase">
+    <p><button id="go" class="full">Pokračovat</button></p></div>`;
+  document.getElementById("go").onclick = () => {
+    const c = cleanCode(document.getElementById("c").value);
+    if (!c) return;
+    params.set("s", c); history.replaceState(null, "", "?" + params);
+    code = c; start();
+  };
+}
+
+// --------- identita účastníka (jen v tomto prohlížeči) ---------
+const idKey = () => `mt_pid_${code}`;
+const nameKey = () => `mt_name_${code}`;
+function pid() {
+  let id = localStorage.getItem(idKey());
+  if (!id) { id = "p" + Math.random().toString(36).slice(2, 10); localStorage.setItem(idKey(), id); }
+  return id;
+}
+
+let state = null, myAnswers = {}, sessionExists = null;
+
+if (!configured) app.innerHTML = notConfiguredHtml();
+else if (!code) askCode();
+else start();
+
+function start() {
+  if (localStorage.getItem(nameKey()) === null) return askName();
+  join();
+}
+
+function askName() {
+  app.innerHTML = `<div class="card"><h2>Vítej 👋</h2>
+    <p class="muted">Odpovědi jsou anonymní. Přezdívku zadávat nemusíš.</p>
+    <input id="n" type="text" maxlength="30" placeholder="Přezdívka (nepovinné)">
+    <p><button id="go" class="full">Začít</button></p></div>`;
+  document.getElementById("go").onclick = () => {
+    localStorage.setItem(nameKey(), document.getElementById("n").value.trim().slice(0, 30));
+    join();
+  };
+}
+
+function join() {
+  const me = pid();
+  const name = localStorage.getItem(nameKey()) || "";
+  document.getElementById("who").textContent = name ? name : "anonym";
+  update(ref(db, `sessions/${code}/participants/${me}`), { name, joined: serverTimestamp() });
+  onValue(ref(db, `sessions/${code}/state`), snap => { state = snap.val(); sessionExists = snap.exists(); render(); });
+  onValue(ref(db, `sessions/${code}/responses/${me}`), snap => { myAnswers = snap.val() || {}; render(); });
+}
+
+function render() {
+  if (sessionExists === false) {
+    app.innerHTML = `<div class="card center"><h2>Čekáme na začátek</h2><div class="pulse"></div><p class="muted">Kód <b>${esc(code)}</b>. Moderátor ještě nespustil aktivitu.</p></div>`;
+    return;
+  }
+  if (!state) return;
+  const key = stepKey(state);
+  const song = songs[state.song];
+  if (app.dataset.form && app.dataset.form !== key) delete app.dataset.form;
+
+  if (state.phase === "lobby") {
+    app.innerHTML = `<div class="card center"><h2>Jsi připojen/a ✅</h2><div class="pulse"></div><p class="muted">Počkej, až moderátor spustí první krok. Zatím se pohodlně posaď a zhluboka se nadechni.</p></div>`;
+    return;
+  }
+  if (state.phase === "listen") {
+    app.innerHTML = `<div class="card center">${coverHtml(song)}<h2 style="margin-top:16px">Teď jen poslouchej</h2>
+      <div class="pulse"></div><p class="muted">Můžeš zavřít oči. Nádech, když se kruh zvětšuje, výdech, když se zmenšuje.</p></div>`;
+    return;
+  }
+  if (state.phase === "results") { renderMine(); return; }
+
+  // nepřepisujeme formulář, pokud ho uživatel právě vyplňuje
+  if (key && app.dataset.form === key) return;
+  if (key && myAnswers[key]) {
+    app.innerHTML = `<div class="card center"><h2>Díky, máme to ✅</h2><p class="muted">Počkej na další krok.</p>
+      <button class="ghost" id="edit">Upravit odpověď</button></div>`;
+    document.getElementById("edit").onclick = () => renderForm(key, song, myAnswers[key]);
+    return;
+  }
+  renderForm(key, song, null);
+}
+
+function coverHtml(song) {
+  if (!song) return "";
+  return `<img class="cover" src="${esc(song.cover)}" alt=""><div class="song-title">${esc(song.title)}</div><div class="muted">${esc(song.artist)}</div>`;
+}
+
+function scaleHtml(id, label, lo, hi, val) {
+  let b = "";
+  for (let i = 1; i <= 10; i++) b += `<button type="button" data-v="${i}" class="${val === i ? "on" : ""}">${i}</button>`;
+  return `<div class="field"><label>${label}</label><div class="scale" id="${id}">${b}</div>
+    <div class="scale-ends"><span>${lo}</span><span>${hi}</span></div></div>`;
+}
+
+function renderForm(key, song, prev) {
+  const isPreview = state.phase === "preview";
+  let head = "";
+  if (state.phase === "start") head = `<h2>Jak se cítíš právě teď?</h2>`;
+  if (isPreview) head = `${coverHtml(song)}<h2 style="margin-top:14px">Ještě neposloucháme</h2><p class="muted">Jaký pocit ve tobě vyvolává obal a název?</p>`;
+  if (state.phase === "after") head = `${coverHtml(song)}<h2 style="margin-top:14px">Jak se cítíš po poslechu?</h2>`;
+
+  const scales = isPreview
+    ? scaleHtml("s1", "Jak na tebe obal a název působí?", "1 = stresuje", "10 = uklidňuje", prev?.feel)
+    : scaleHtml("s1", "Míra stresu", "1 = žádný", "10 = obrovský", prev?.stress) +
+      scaleHtml("s2", "Míra energie", "1 = vyčerpaný/á", "10 = plný/á energie", prev?.energy);
+
+  app.dataset.form = key;
+  app.innerHTML = `<div class="card">${head}
+    ${scales}
+    <div class="field"><label>${isPreview ? "Jaké pocity nebo představy to v tobě vyvolává?" : "Jedním až třemi slovy: jak se cítíš?"}</label>
+      <div class="chips" id="chips">${EMOTIONS.map(e => `<button type="button">${e}</button>`).join("")}</div>
+      <textarea id="words" placeholder="Vlastní slova, odděl čárkou">${esc(prev?.words || "")}</textarea></div>
+    <button id="send" class="full">Odeslat</button>
+    <p class="muted small center" id="msg"></p></div>`;
+
+  const vals = { s1: isPreview ? prev?.feel : prev?.stress, s2: prev?.energy };
+  app.querySelectorAll(".scale").forEach(sc => sc.onclick = e => {
+    const v = +e.target.dataset.v; if (!v) return;
+    vals[sc.id] = v;
+    sc.querySelectorAll("button").forEach(b => b.classList.toggle("on", +b.dataset.v === v));
+  });
+  const ta = document.getElementById("words");
+  const syncChips = () => {
+    const cur = splitWords(ta.value);
+    app.querySelectorAll("#chips button").forEach(b => b.classList.toggle("on", cur.includes(b.textContent)));
+  };
+  syncChips();
+  ta.oninput = syncChips;
+  document.getElementById("chips").onclick = e => {
+    if (e.target.tagName !== "BUTTON") return;
+    const w = e.target.textContent; let cur = splitWords(ta.value);
+    cur = cur.includes(w) ? cur.filter(x => x !== w) : [...cur, w];
+    ta.value = cur.join(", "); syncChips();
+  };
+  document.getElementById("send").onclick = async () => {
+    const msg = document.getElementById("msg");
+    if (!vals.s1 || (!isPreview && !vals.s2)) { msg.textContent = "Vyber prosím hodnotu na škále."; return; }
+    const data = isPreview
+      ? { feel: vals.s1, words: ta.value.trim().slice(0, 200), ts: serverTimestamp() }
+      : { stress: vals.s1, energy: vals.s2, words: ta.value.trim().slice(0, 200), ts: serverTimestamp() };
+    document.getElementById("send").disabled = true;
+    try {
+      await set(ref(db, `sessions/${code}/responses/${pid()}/${key}`), data);
+      delete app.dataset.form;
+      render();
+    } catch (err) {
+      msg.textContent = "Nepodařilo se odeslat, zkus to znovu.";
+      document.getElementById("send").disabled = false;
+    }
+  };
+}
+
+function renderMine() {
+  delete app.dataset.form;
+  const s = myAnswers.start;
+  let rows = s ? `<span>Na začátku</span><b>stres ${s.stress} · energie ${s.energy}</b>` : "";
+  songs.forEach((song, i) => {
+    const a = myAnswers[`after_${i}`];
+    if (a) rows += `<span>Po „${esc(song.title)}“</span><b>stres ${a.stress} · energie ${a.energy}</b>`;
+  });
+  app.innerHTML = `<div class="card"><h2>Děkujeme 🙏</h2><p class="muted">Tvůj vlastní průběh:</p>
+    <div class="mine">${rows || '<span class="muted">Žádné odpovědi</span>'}</div>
+    <p class="muted small">Tip: stačí 3–5 minut oblíbené klidné hudby se zavřenýma očima, i v práci mezi schůzkami.</p></div>`;
+}
+</script>
+</body>
+</html>
