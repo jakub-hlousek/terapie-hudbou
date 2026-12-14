@@ -185,7 +185,7 @@ function render() {
     stage.dataset.step = k;
     const id = ytId(song.youtube);
     stage.innerHTML = `<div class="muted">Poslech · skladba ${st.song + 1} · ${esc(song.title)} – ${esc(song.artist)}</div>
-      <div class="video"><iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?autoplay=1&rel=0&modestbranding=1&playsinline=1"
+      <div class="video"><iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?autoplay=1&rel=0&modestbranding=1&playsinline=1&start=${+song.start || 0}${song.end ? "&end=" + (+song.end) : ""}"
         title="${esc(song.title)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>
       <p class="muted center">Zavřete oči, dýchejte zhluboka a jen poslouchejte. Pokud se video nespustí samo, klikněte na něj.</p>`;
     return;

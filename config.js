@@ -15,10 +15,11 @@ export const firebaseConfig = {
 // Změňte názvy, interprety a obrázky. Obrázek dejte do složky covers/ (jpg/png/svg)
 // nebo použijte celou https:// adresu obrázku.
 // youtube: odkaz na video (nebo jen jeho ID). Ve fázi Poslech se pak video přehraje přímo na obrazovce moderátora.
+// start / end: od které do které sekundy se má video přehrát (nepovinné), např. start: 0, end: 120 = první 2 minuty.
 // Bez youtube se ve fázi Poslech ukáže jen obal a dýchací animace (hudbu pak pusťte jinde).
 export const songs = [
   { title: "Soul Healer", artist: "The Whistlers", cover: "https://i.ytimg.com/vi/vq-7JkRQIPo/hqdefault.jpg", youtube: "https://www.youtube.com/watch?v=vq-7JkRQIPo" },
-  { title: "Experience", artist: "Ludovico Einaudi", cover: "covers/song2.svg" },
+  { title: "Relaxační hudba proti stresu", artist: "Cesta Relaxace Hudba", cover: "https://i.ytimg.com/vi/ZHywXNQcBH4/hqdefault.jpg", youtube: "https://www.youtube.com/watch?v=ZHywXNQcBH4", start: 0, end: 120 },
   { title: "Here Comes the Sun", artist: "The Beatles", cover: "covers/song3.svg" }
 ];
 
