@@ -2,27 +2,35 @@
 <html lang="cs">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0d0810">
 <title>Terapie hudbou</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div class="aurora"><i></i><i></i><i></i></div>
 <div class="mobile">
-  <header><span class="brand" id="brand">Terapie hudbou</span><span class="muted small" id="who"></span></header>
-  <main id="app"><div class="card center muted">Načítám…</div></main>
+  <header><span class="brand" id="brand">Terapie hudbou</span><span class="pill" id="who"></span></header>
+  <main id="app"><div class="glass card center muted">Načítám…</div></main>
 </div>
 <script type="module">
 import { db, configured, ref, onValue, set, update, serverTimestamp, songs, appTitle,
-  stepKey, cleanCode, splitWords, esc, EMOTIONS, notConfiguredHtml } from "./common.js";
+  stepKey, cleanCode, splitWords, esc, EMOTIONS, SCALES, analyze, avg, fmt, notConfiguredHtml } from "./common.js";
 
 const app = document.getElementById("app");
 document.getElementById("brand").textContent = appTitle;
 const params = new URLSearchParams(location.search);
 let code = cleanCode(params.get("s"));
+const idKey = () => `mt_pid_${code}`;
+const nameKey = () => `mt_name_${code}`;
+let state = null, myAnswers = {}, sessionExists = null, allResponses = null, allUnsub = null;
 
+if (!configured) app.innerHTML = notConfiguredHtml();
+else if (!code) askCode();
+else start();
 
 function askCode() {
-  app.innerHTML = `<div class="card"><h2>Připojit se</h2>
+  app.innerHTML = `<div class="glass card fade"><h2>Připojit se</h2>
     <p class="muted">Zadej kód, který vidíš na plátně.</p>
     <input id="c" type="text" autocomplete="off" placeholder="např. ABCD" style="text-transform:uppercase">
     <p><button id="go" class="full">Pokračovat</button></p></div>`;
@@ -34,20 +42,11 @@ function askCode() {
   };
 }
 
-// --------- identita účastníka (jen v tomto prohlížeči) ---------
-const idKey = () => `mt_pid_${code}`;
-const nameKey = () => `mt_name_${code}`;
 function pid() {
   let id = localStorage.getItem(idKey());
   if (!id) { id = "p" + Math.random().toString(36).slice(2, 10); localStorage.setItem(idKey(), id); }
   return id;
 }
-
-let state = null, myAnswers = {}, sessionExists = null;
-
-if (!configured) app.innerHTML = notConfiguredHtml();
-else if (!code) askCode();
-else start();
 
 function start() {
   if (localStorage.getItem(nameKey()) === null) return askName();
@@ -55,7 +54,7 @@ function start() {
 }
 
 function askName() {
-  app.innerHTML = `<div class="card"><h2>Vítej 👋</h2>
+  app.innerHTML = `<div class="glass card fade"><h2>Vítej</h2>
     <p class="muted">Odpovědi jsou anonymní. Přezdívku zadávat nemusíš.</p>
     <input id="n" type="text" maxlength="30" placeholder="Přezdívka (nepovinné)">
     <p><button id="go" class="full">Začít</button></p></div>`;
@@ -68,7 +67,7 @@ function askName() {
 function join() {
   const me = pid();
   const name = localStorage.getItem(nameKey()) || "";
-  document.getElementById("who").textContent = name ? name : "anonym";
+  document.getElementById("who").textContent = name || "anonym";
   update(ref(db, `sessions/${code}/participants/${me}`), { name, joined: serverTimestamp() });
   onValue(ref(db, `sessions/${code}/state`), snap => { state = snap.val(); sessionExists = snap.exists(); render(); });
   onValue(ref(db, `sessions/${code}/responses/${me}`), snap => { myAnswers = snap.val() || {}; render(); });
@@ -76,7 +75,7 @@ function join() {
 
 function render() {
   if (sessionExists === false) {
-    app.innerHTML = `<div class="card center"><h2>Čekáme na začátek</h2><div class="pulse"></div><p class="muted">Kód <b>${esc(code)}</b>. Moderátor ještě nespustil aktivitu.</p></div>`;
+    app.innerHTML = `<div class="glass card center fade"><h2>Čekáme na začátek</h2><div class="pulse"></div><p class="muted">Kód <b>${esc(code)}</b>. Moderátor ještě nespustil aktivitu.</p></div>`;
     return;
   }
   if (!state) return;
@@ -85,20 +84,22 @@ function render() {
   if (app.dataset.form && app.dataset.form !== key) delete app.dataset.form;
 
   if (state.phase === "lobby") {
-    app.innerHTML = `<div class="card center"><h2>Jsi připojen/a ✅</h2><div class="pulse"></div><p class="muted">Počkej, až moderátor spustí první krok. Zatím se pohodlně posaď a zhluboka se nadechni.</p></div>`;
+    app.innerHTML = `<div class="glass card center fade"><h2>Jsi připojen/a</h2><div class="pulse"></div><p class="muted">Počkej, až moderátor spustí první krok. Zatím se pohodlně posaď a zhluboka se nadechni.</p></div>`;
     return;
   }
   if (state.phase === "listen") {
-    app.innerHTML = `<div class="card center">${coverHtml(song)}<h2 style="margin-top:16px">Teď jen poslouchej</h2>
+    if (app.dataset.view === "listen" + state.song) return;
+    app.dataset.view = "listen" + state.song;
+    app.innerHTML = `<div class="glass card center fade">${coverHtml(song)}<h2 style="margin-top:18px">Teď jen poslouchej</h2>
       <div class="pulse"></div><p class="muted">Můžeš zavřít oči. Nádech, když se kruh zvětšuje, výdech, když se zmenšuje.</p></div>`;
     return;
   }
+  delete app.dataset.view;
   if (state.phase === "results") { renderMine(); return; }
 
-  // nepřepisujeme formulář, pokud ho uživatel právě vyplňuje
   if (key && app.dataset.form === key) return;
   if (key && myAnswers[key]) {
-    app.innerHTML = `<div class="card center"><h2>Díky, máme to ✅</h2><p class="muted">Počkej na další krok.</p>
+    app.innerHTML = `<div class="glass card center fade"><div style="font-size:3rem">✨</div><h2>Díky, máme to</h2><p class="muted">Podívej se na plátno a počkej na další krok.</p>
       <button class="ghost" id="edit">Upravit odpověď</button></div>`;
     document.getElementById("edit").onclick = () => renderForm(key, song, myAnswers[key]);
     return;
@@ -111,27 +112,23 @@ function coverHtml(song) {
   return `<img class="cover" src="${esc(song.cover)}" alt=""><div class="song-title">${esc(song.title)}</div><div class="muted">${esc(song.artist)}</div>`;
 }
 
-function scaleHtml(id, label, lo, hi, val) {
-  let b = "";
-  for (let i = 1; i <= 10; i++) b += `<button type="button" data-v="${i}" class="${val === i ? "on" : ""}">${i}</button>`;
-  return `<div class="field"><label>${label}</label><div class="scale" id="${id}">${b}</div>
-    <div class="scale-ends"><span>${lo}</span><span>${hi}</span></div></div>`;
+function emoHtml(id, sc, val) {
+  return `<div class="field"><label>${sc.label}</label><div class="emo" id="${id}">${sc.items.map((e, i) =>
+    `<button type="button" data-v="${i + 1}" class="${val === i + 1 ? "on" : ""}" aria-label="${sc.names[i]}"><span>${e}</span><small>${sc.names[i]}</small></button>`).join("")}</div></div>`;
 }
 
 function renderForm(key, song, prev) {
   const isPreview = state.phase === "preview";
   let head = "";
-  if (state.phase === "start") head = `<h2>Jak se cítíš právě teď?</h2>`;
-  if (isPreview) head = `${coverHtml(song)}<h2 style="margin-top:14px">Ještě neposloucháme</h2><p class="muted">Jaký pocit ve tobě vyvolává obal a název?</p>`;
-  if (state.phase === "after") head = `${coverHtml(song)}<h2 style="margin-top:14px">Jak se cítíš po poslechu?</h2>`;
+  if (state.phase === "start") head = `<h2>Jak se cítíš právě teď?</h2><p class="muted">Ťukni na smajlíka, který nejvíc sedí.</p>`;
+  if (isPreview) head = `${coverHtml(song)}<h2 style="margin-top:16px">Ještě neposloucháme</h2><p class="muted">Jaký pocit v tobě vyvolává obal a název?</p>`;
+  if (state.phase === "after") head = `${coverHtml(song)}<h2 style="margin-top:16px">Jak se cítíš po poslechu?</h2>`;
 
-  const scales = isPreview
-    ? scaleHtml("s1", "Jak na tebe obal a název působí?", "1 = stresuje", "10 = uklidňuje", prev?.feel)
-    : scaleHtml("s1", "Míra stresu", "1 = žádný", "10 = obrovský", prev?.stress) +
-      scaleHtml("s2", "Míra energie", "1 = vyčerpaný/á", "10 = plný/á energie", prev?.energy);
+  const scales = isPreview ? emoHtml("s1", SCALES.feel, prev?.feel)
+    : emoHtml("s1", SCALES.stress, prev?.stress) + emoHtml("s2", SCALES.energy, prev?.energy);
 
   app.dataset.form = key;
-  app.innerHTML = `<div class="card">${head}
+  app.innerHTML = `<div class="glass card fade">${head}
     ${scales}
     <div class="field"><label>${isPreview ? "Jaké pocity nebo představy to v tobě vyvolává?" : "Jedním až třemi slovy: jak se cítíš?"}</label>
       <div class="chips" id="chips">${EMOTIONS.map(e => `<button type="button">${e}</button>`).join("")}</div>
@@ -140,10 +137,11 @@ function renderForm(key, song, prev) {
     <p class="muted small center" id="msg"></p></div>`;
 
   const vals = { s1: isPreview ? prev?.feel : prev?.stress, s2: prev?.energy };
-  app.querySelectorAll(".scale").forEach(sc => sc.onclick = e => {
-    const v = +e.target.dataset.v; if (!v) return;
-    vals[sc.id] = v;
-    sc.querySelectorAll("button").forEach(b => b.classList.toggle("on", +b.dataset.v === v));
+  app.querySelectorAll(".emo").forEach(sc => sc.onclick = e => {
+    const b = e.target.closest("button"); if (!b) return;
+    const v = +b.dataset.v; vals[sc.id] = v;
+    sc.querySelectorAll("button").forEach(x => x.classList.toggle("on", +x.dataset.v === v));
+    if (navigator.vibrate) navigator.vibrate(8);
   });
   const ta = document.getElementById("words");
   const syncChips = () => {
@@ -160,7 +158,7 @@ function renderForm(key, song, prev) {
   };
   document.getElementById("send").onclick = async () => {
     const msg = document.getElementById("msg");
-    if (!vals.s1 || (!isPreview && !vals.s2)) { msg.textContent = "Vyber prosím hodnotu na škále."; return; }
+    if (!vals.s1 || (!isPreview && !vals.s2)) { msg.textContent = "Vyber prosím smajlíka u každé otázky."; return; }
     const data = isPreview
       ? { feel: vals.s1, words: ta.value.trim().slice(0, 200), ts: serverTimestamp() }
       : { stress: vals.s1, energy: vals.s2, words: ta.value.trim().slice(0, 200), ts: serverTimestamp() };
@@ -176,17 +174,57 @@ function renderForm(key, song, prev) {
   };
 }
 
+// ---------- osobní výsledek ----------
 function renderMine() {
   delete app.dataset.form;
-  const s = myAnswers.start;
-  let rows = s ? `<span>Na začátku</span><b>stres ${s.stress} · energie ${s.energy}</b>` : "";
-  songs.forEach((song, i) => {
-    const a = myAnswers[`after_${i}`];
-    if (a) rows += `<span>Po „${esc(song.title)}“</span><b>stres ${a.stress} · energie ${a.energy}</b>`;
+  if (!allUnsub) { allUnsub = true; onValue(ref(db, `sessions/${code}/responses`), snap => { allResponses = snap.val() || {}; if (state?.phase === "results") renderMine(); }); }
+  const A = analyze(allResponses || {});
+  const m = myAnswers;
+  const pts = [{ l: "Začátek", me: m.start?.stress, cls: A.start.stress }];
+  songs.forEach((s, i) => pts.push({ l: `${i + 1}.`, me: m[`after_${i}`]?.stress, cls: A.perSong[i].stress }));
+
+  let best = null, surprise = null;
+  songs.forEach((s, i) => {
+    const a = m[`after_${i}`], p = m[`preview_${i}`];
+    if (a && m.start) { const d = a.stress - m.start.stress; if (!best || d < best.d) best = { s, d }; }
+    if (a && p) { const d = (6 - a.stress) - p.feel; if (!surprise || Math.abs(d) > Math.abs(surprise.d)) surprise = { s, d }; }
   });
-  app.innerHTML = `<div class="card"><h2>Děkujeme 🙏</h2><p class="muted">Tvůj vlastní průběh:</p>
-    <div class="mine">${rows || '<span class="muted">Žádné odpovědi</span>'}</div>
-    <p class="muted small">Tip: stačí 3–5 minut oblíbené klidné hudby se zavřenýma očima, i v práci mezi schůzkami.</p></div>`;
+  const last = [...songs.keys()].reverse().map(i => m[`after_${i}`]).find(Boolean);
+  const myD = last && m.start ? last.stress - m.start.stress : null;
+  const clsLast = [...A.perSong].reverse().find(s => s.dStress != null);
+  const headline = myD == null ? "Díky za účast" : myD < 0 ? "Tvůj stres klesl" : myD > 0 ? "Hudba tě nabudila" : "Zůstal/a jsi v klidu";
+
+  app.innerHTML = `<div class="glass card fade">
+    <div class="muted">Tvůj výsledek</div>
+    <h2 style="font-size:1.9rem">${headline}</h2>
+    ${myD != null ? `<div class="row" style="justify-content:flex-start;gap:28px;margin:6px 0 10px">
+      <div><div class="me-big">${m.start ? SCALES.stress.items[m.start.stress - 1] : ""} → ${SCALES.stress.items[last.stress - 1]}</div><div class="muted small">začátek → konec</div></div></div>` : ""}
+    ${spark(pts)}
+    <div class="row small muted" style="justify-content:flex-start;gap:18px"><span><b style="color:#fb923c">●</b> ty</span><span><b style="color:#ffffff88">●</b> průměr třídy</span></div>
+  </div>
+  <div class="glass card fade">
+    ${best ? `<div class="me-row"><span class="muted">Nejvíc ti pomohla</span><b>${esc(best.s.title)}</b></div>` : ""}
+    ${myD != null ? `<div class="me-row"><span class="muted">Tvoje změna stresu</span><b>${myD > 0 ? "+" : ""}${myD}</b></div>` : ""}
+    ${clsLast?.dStress != null ? `<div class="me-row"><span class="muted">Průměr třídy</span><b>${clsLast.dStress > 0 ? "+" : ""}${fmt(clsLast.dStress)}</b></div>` : ""}
+    ${surprise && surprise.d !== 0 ? `<div class="me-row"><span class="muted">Nejvíc tě překvapila</span><b>${esc(surprise.s.title)}</b></div>
+      <p class="small muted" style="margin:4px 0 0">Podle obalu jsi čekal/a, že ${surprise.d > 0 ? "tě uklidní méně, než nakonec uklidnila" : "tě uklidní víc, než se pak stalo"}.</p>` : ""}
+  </div>
+  <div class="glass card fade small"><b>Tip do práce i školy</b><p class="muted" style="margin:.4em 0 0">Uložte si skladbu, která vám pomohla nejvíc, a pusťte si ji na 1–2 minuty se zavřenýma očima před náročným úkolem nebo schůzkou.</p></div>`;
+}
+
+function spark(pts) {
+  const W = 320, H = 150, L = 12, R = 12, T = 16, B = 26;
+  const x = i => L + (W - L - R) * (pts.length === 1 ? .5 : i / (pts.length - 1));
+  const y = v => T + (H - T - B) * ((v - 1) / 4);  // nahoře = 1 (klid)
+  const line = (k, c, o) => {
+    const p = pts.map((q, i) => q[k] == null ? null : [x(i), y(q[k])]).filter(Boolean);
+    return `<polyline fill="none" stroke="${c}" stroke-opacity="${o}" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" points="${p.map(a => a.join(",")).join(" ")}"/>` +
+      p.map(a => `<circle cx="${a[0]}" cy="${a[1]}" r="4.5" fill="${c}" fill-opacity="${o}"/>`).join("");
+  };
+  return `<svg class="spark" viewBox="0 0 ${W} ${H}">
+    <text x="${L}" y="11" fill="#d6c3bd" font-size="10">😌 klid</text><text x="${L}" y="${H - B + 2}" fill="#d6c3bd" font-size="10">😫 stres</text>
+    ${line("cls", "#ffffff", .45)}${line("me", "#fb923c", 1)}
+    ${pts.map((q, i) => `<text x="${x(i)}" y="${H - 6}" fill="#d6c3bd" font-size="10" text-anchor="middle">${q.l}</text>`).join("")}</svg>`;
 }
 </script>
 </body>

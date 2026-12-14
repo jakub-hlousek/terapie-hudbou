@@ -6,7 +6,7 @@ Webová appka pro třídní aktivitu ze Stress managementu (ČZU). Účastníci 
 2. jaký pocit v nich vyvolává obal a název skladby ještě před poslechem,
 3. jak se cítí po poslechu.
 
-Moderátor má obrazovku pro projektor s QR kódem, ovládáním kroků (šipky na klávesnici fungují) a živými výsledky: průměry, histogram, word cloud, porovnání s začátkem a závěrečný graf. Data jdou stáhnout jako CSV (otevře se rovnou v Excelu).
+Stres, energie a dojem z obalu se zadávají smajlíky na škále 1–5. Moderátor má vycentrovanou obrazovku pro projektor s QR kódem a ovládací lištou dole (šipky/mezerník na klávesnici fungují, lišta se po chvíli ztlumí). Živě: počítadlo odpovědí, průměry, histogram, word cloud a létající bubliny odpovědí. Na konci tři obrazovky výsledků: % uklidněné třídy + průběh, vítězné skladby (nejvíc uklidnila / nabila), očekávání vs. realita. Každý účastník uvidí na mobilu svůj osobní výsledek. Data jdou stáhnout jako CSV (otevře se rovnou v Excelu).
 
 - `index.html` – stránka pro účastníky (mobil)
 - `host.html` – obrazovka moderátora (projektor)

@@ -8,50 +8,45 @@
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 </head>
 <body>
-<div class="host">
-  <aside class="side">
-    <div><div class="muted small">Kód relace</div><div class="code" id="code">—</div></div>
-    <div class="qr" id="qrSmall"></div>
-    <div class="join muted" id="joinUrl"></div>
-    <div><b id="count">0</b> <span class="muted">připojených</span></div>
-    <div class="nav"><button class="ghost" id="prev">◀ Zpět</button><button id="next">Další ▶</button></div>
-    <ul class="steps" id="steps"></ul>
-    <div class="nav"><button class="ghost small" id="csv">⬇ CSV</button><button class="ghost small" id="newSession">Nová relace</button></div>
-  </aside>
-  <main class="stage" id="stage"><div class="muted">Načítám…</div></main>
-</div>
+<div class="aurora"><i></i><i></i><i></i></div>
+<div class="glass corner" id="corner" hidden><div class="mini" id="qrMini"></div><div><span class="muted small">Kód</span><b id="codeMini"></b><span class="muted small" id="countMini"></span></div></div>
+<main class="stage" id="stage"><div class="muted">Načítám…</div></main>
+<div class="bubbles" id="bubbles"></div>
+<nav class="glass dock" id="dock">
+  <button class="ghost" id="prev" title="Zpět (šipka vlevo)">◀</button>
+  <select id="steps" aria-label="Krok"></select>
+  <button id="next" title="Další (šipka vpravo)">Další ▶</button>
+  <span class="info" id="info"></span>
+  <button class="ghost" id="csv" title="Stáhnout data">CSV</button>
+  <button class="ghost" id="newSession" title="Nová relace">Nová relace</button>
+</nav>
 <script type="module">
 import { db, configured, ref, onValue, set, serverTimestamp, songs, appTitle,
-  buildSteps, cleanCode, splitWords, esc, notConfiguredHtml } from "./common.js";
+  buildSteps, cleanCode, splitWords, esc, SCALES, analyze, avg, fmt, notConfiguredHtml } from "./common.js";
 
-const stage = document.getElementById("stage");
+const $ = id => document.getElementById(id);
+const stage = $("stage");
 const steps = buildSteps();
 const params = new URLSearchParams(location.search);
+const randomCode = () => { const a = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; let s = ""; for (let i = 0; i < 4; i++) s += a[Math.floor(Math.random() * a.length)]; return s; };
 let code = cleanCode(params.get("s")) || localStorage.getItem("mt_host_code") || randomCode();
 localStorage.setItem("mt_host_code", code);
 params.set("s", code); history.replaceState(null, "", "?" + params);
 
-function randomCode() {
-  const a = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; let s = "";
-  for (let i = 0; i < 4; i++) s += a[Math.floor(Math.random() * a.length)];
-  return s;
-}
-
 const base = location.href.split("?")[0].replace(/host\.html$/, "");
 const joinUrl = `${base}index.html?s=${code}`;
-document.getElementById("code").textContent = code;
-document.getElementById("joinUrl").textContent = joinUrl.replace(/^https?:\/\//, "");
-
 function qrSvg(text) {
   if (!window.qrcode) return `<div style="color:#000;padding:20px">QR se nenačetl</div>`;
   const q = qrcode(0, "M"); q.addData(text); q.make();
   return q.createSvgTag({ cellSize: 8, margin: 2, scalable: true });
 }
-document.getElementById("qrSmall").innerHTML = qrSvg(joinUrl);
+$("qrMini").innerHTML = qrSvg(joinUrl);
+$("codeMini").textContent = code;
+$("steps").innerHTML = steps.map((s, i) => `<option value="${i}">${esc(s.label)}</option>`).join("");
 
 if (!configured) { stage.innerHTML = notConfiguredHtml(); throw new Error("no config"); }
 
-let data = {}, stepIndex = 0, listenStart = null;
+let data = {}, stepIndex = -1, mounted = null, listenStart = null, seen = null;
 const stateRef = ref(db, `sessions/${code}/state`);
 
 onValue(ref(db, `sessions/${code}`), snap => {
@@ -67,186 +62,222 @@ function goTo(i) {
   const s = steps[i];
   set(stateRef, { phase: s.phase, song: s.song ?? null, ts: serverTimestamp() });
 }
-document.getElementById("prev").onclick = () => goTo(stepIndex - 1);
-document.getElementById("next").onclick = () => goTo(stepIndex + 1);
+$("prev").onclick = () => goTo(stepIndex - 1);
+$("next").onclick = () => goTo(stepIndex + 1);
+$("steps").onchange = e => goTo(+e.target.value);
 document.addEventListener("keydown", e => {
-  if (e.target.tagName === "INPUT") return;
-  if (e.key === "ArrowRight" || e.key === "PageDown") goTo(stepIndex + 1);
+  if (["INPUT", "SELECT", "TEXTAREA"].includes(e.target.tagName)) return;
+  if (e.key === "ArrowRight" || e.key === "PageDown" || e.key === " ") { e.preventDefault(); goTo(stepIndex + 1); }
   if (e.key === "ArrowLeft" || e.key === "PageUp") goTo(stepIndex - 1);
 });
-document.getElementById("newSession").onclick = () => {
+$("newSession").onclick = () => {
   if (!confirm("Začít novou relaci s novým kódem? Stará data zůstanou uložená pod starým kódem.")) return;
   localStorage.removeItem("mt_host_code");
   location.href = location.pathname + "?s=" + randomCode();
 };
-document.getElementById("csv").onclick = exportCsv;
+$("csv").onclick = exportCsv;
+// lišta se po chvíli bez pohybu myši ztlumí, aby nerušila na projektoru
+let dimT = null;
+const wake = () => { $("dock").classList.remove("dim"); clearTimeout(dimT); dimT = setTimeout(() => { if (!$("dock").matches(":focus-within, :hover")) $("dock").classList.add("dim"); }, 3500); };
+["mousemove", "keydown", "touchstart"].forEach(ev => document.addEventListener(ev, wake, { passive: true }));
+wake();
 
-// ---------- výpočty ----------
-const participants = () => Object.entries(data.participants || {});
+// ---------- pomocné ----------
+const participants = () => Object.keys(data.participants || {});
 const responses = () => data.responses || {};
-function answers(key) { return Object.values(responses()).map(r => r[key]).filter(Boolean); }
-function avg(arr) { return arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null; }
-function fmt(v) { return v == null ? "–" : v.toFixed(1).replace(".", ","); }
+const answers = key => Object.values(responses()).map(r => r[key]).filter(Boolean);
 function wordFreq(list) {
   const m = new Map();
   list.forEach(a => splitWords(a.words).forEach(w => m.set(w, (m.get(w) || 0) + 1)));
   return [...m.entries()].sort((a, b) => b[1] - a[1]);
 }
-
-function cloudHtml(list) {
-  const f = wordFreq(list).slice(0, 40);
-  if (!f.length) return `<div class="cloud muted">Zatím žádná slova…</div>`;
-  const max = f[0][1];
-  const colors = ["#6ec6c1", "#f2b36b", "#7aa7f5", "#e48fb5", "#b4d97a", "#eef3fb"];
-  // nejčastější doprostřed
-  const ordered = []; f.forEach((x, i) => (i % 2 ? ordered.push(x) : ordered.unshift(x)));
-  return `<div class="cloud">${ordered.map(([w, n], i) =>
-    `<span style="font-size:${(1 + 2.4 * n / max).toFixed(2)}rem;color:${colors[i % colors.length]}">${esc(w)}</span>`).join("")}</div>`;
-}
-
-function histHtml(values, color) {
-  const c = Array(10).fill(0); values.forEach(v => c[v - 1]++);
-  const m = Math.max(1, ...c);
-  return `<div class="hist">${c.map((n, i) => `<div style="height:${(n / m * 100).toFixed(0)}%;background:${color}" title="${n}"><span>${i + 1}</span></div>`).join("")}</div>`;
-}
-
-function ytId(v) {
-  const m = String(v).match(/(?:v=|youtu\.be\/|embed\/)([A-Za-z0-9_-]{11})/);
-  return m ? m[1] : String(v).trim();
-}
-
-function kpi(v, l, extra = "") { return `<div class="kpi"><div class="v">${v}${extra}</div><div class="l">${l}</div></div>`; }
-function delta(now, before, higherBetter = false) {
+const COLORS = ["#fbbf24", "#fb923c", "#f43f5e", "#fda4af", "#fff6f1", "#f0abfc"];
+const delta = (now, before, higherBetter = false) => {
   if (now == null || before == null) return "";
-  const d = now - before; const s = (d > 0 ? "+" : "") + d.toFixed(1).replace(".", ",");
-  const good = higherBetter ? d >= 0 : d <= 0;
-  return ` <span style="font-size:1.2rem;color:${good ? "#6ec6c1" : "#f07c7c"}">${s}</span>`;
+  const d = now - before; const good = higherBetter ? d >= 0 : d <= 0;
+  return `<span class="delta ${good ? "good" : "bad"}">${d > 0 ? "+" : ""}${fmt(d)}</span>`;
+};
+const ringSvg = () => `<div class="ring"><svg viewBox="0 0 170 170"><circle class="bgc" cx="85" cy="85" r="70"/><circle class="fg" id="ringFg" cx="85" cy="85" r="70" stroke-dasharray="439.8" stroke-dashoffset="439.8"/></svg>
+  <div class="t"><b id="ringN">0</b><span id="ringT">odpovědí</span></div></div>`;
+function setRing(n, total) {
+  const fg = $("ringFg"); if (!fg) return;
+  fg.style.strokeDashoffset = 439.8 * (1 - (total ? Math.min(1, n / total) : 0));
+  $("ringN").textContent = n; $("ringT").textContent = `z ${total} odpovědělo`;
+}
+const histSkel = sc => `<div class="hist">${sc.items.map((e, i) => `<div class="b"><span class="n" id="hn${i}">0</span><div class="bar" id="hb${i}"></div><span class="e">${e}</span></div>`).join("")}</div>`;
+function setHist(values) {
+  const c = [0, 0, 0, 0, 0]; values.forEach(v => { if (v >= 1 && v <= 5) c[v - 1]++; });
+  const m = Math.max(1, ...c);
+  c.forEach((n, i) => { const b = $("hb" + i); if (b) { b.style.height = (n / m * 100) + "%"; $("hn" + i).textContent = n; } });
+}
+let cloudSeen = new Set();
+function setCloud(list) {
+  const el = $("cloud"); if (!el) return;
+  const f = wordFreq(list).slice(0, 36);
+  if (!f.length) { el.innerHTML = `<span class="muted" style="font-weight:400;font-size:1.1rem">Slova se tu objeví, jak budou přicházet…</span>`; return; }
+  const max = f[0][1];
+  const ordered = []; f.forEach((x, i) => (i % 2 ? ordered.push(x) : ordered.unshift(x)));
+  el.innerHTML = ordered.map(([w, n], i) => {
+    const isNew = !cloudSeen.has(w); cloudSeen.add(w);
+    return `<span class="${isNew ? "new" : ""}" style="font-size:${(1.1 + 2.6 * n / max).toFixed(2)}rem;color:${COLORS[i % COLORS.length]}">${esc(w)}</span>`;
+  }).join("");
+}
+// bubliny: nové odpovědi v aktuálním kroku
+function bubbles(key) {
+  const now = new Set(); const fresh = [];
+  Object.entries(responses()).forEach(([pid, r]) => { if (r[key]) { const id = pid + key + (r[key].ts || ""); now.add(id); if (seen && !seen.has(id)) fresh.push(r[key]); } });
+  seen = now;
+  fresh.forEach((a, k) => {
+    const words = splitWords(a.words);
+    const sc = a.feel ? SCALES.feel : SCALES.stress;
+    const txt = (sc.items[(a.feel || a.stress) - 1] || "") + (words[0] ? " " + words[0] : "");
+    const s = document.createElement("span");
+    s.textContent = txt; s.style.left = (8 + Math.random() * 80) + "%"; s.style.animationDelay = (k * 0.35) + "s";
+    $("bubbles").appendChild(s); setTimeout(() => s.remove(), 8000 + k * 350);
+  });
 }
 
 // ---------- vykreslení ----------
 function render() {
   const total = participants().length;
-  document.getElementById("count").textContent = total;
-  document.getElementById("steps").innerHTML = steps.map((s, i) =>
-    `<li data-i="${i}" class="${i === stepIndex ? "on" : ""}">${esc(s.label)}</li>`).join("");
-  document.querySelectorAll("#steps li").forEach(li => li.onclick = () => goTo(+li.dataset.i));
-
   const st = steps[stepIndex]; const song = songs[st.song];
-  if (st.phase !== "listen") listenStart = null;
-  if (!(st.phase === "listen" && song && song.youtube)) delete stage.dataset.step;
+  $("steps").value = stepIndex;
+  $("info").textContent = `${stepIndex + 1}/${steps.length}`;
+  $("corner").hidden = st.phase === "lobby";
+  $("countMini").textContent = ` · ${total} připojených`;
+  const mkey = stepIndex + ":" + st.phase;
+  const fresh = mounted !== mkey;
+  if (fresh) { mounted = mkey; cloudSeen = new Set(); seen = null; listenStart = null; }
 
   if (st.phase === "lobby") {
-    stage.innerHTML = `<h1>${esc(appTitle)}</h1>
-      <div class="big-qr"><div class="qr">${qrSvg(joinUrl)}</div>
-      <div><p style="font-size:1.4rem">Naskenujte QR kód mobilem<br>nebo otevřete odkaz a zadejte kód</p>
-      <div class="code" style="font-size:4rem">${esc(code)}</div>
-      <p class="muted">${esc(joinUrl.replace(/^https?:\/\//, ""))}</p>
-      <div class="kpi" style="display:inline-block"><div class="v">${total}</div><div class="l">připojených</div></div></div></div>`;
+    if (fresh) stage.innerHTML = `<div class="eyebrow">${esc(appTitle)}</div><h1>Připojte se mobilem</h1>
+      <div class="join fade"><div class="qrbox">${qrSvg(joinUrl)}</div>
+      <div class="txt"><div class="muted">Naskenujte QR kód, nebo otevřete</div><div style="font-size:1.2rem">${esc(joinUrl.replace(/^https?:\/\//, "").replace(/\?s=.*/, ""))}</div>
+      <div class="muted" style="margin-top:14px">a zadejte kód</div><div class="code">${esc(code)}</div>
+      <div class="glass kpi" style="display:inline-block;margin-top:10px"><div class="v" id="lobbyN">0</div><div class="l">připojených</div></div></div></div>`;
+    $("lobbyN").textContent = total;
     return;
   }
 
   if (st.phase === "start" || st.phase === "after") {
     const key = st.phase === "start" ? "start" : `after_${st.song}`;
-    const a = answers(key); const start = answers("start");
-    const sAvg = avg(a.map(x => x.stress)), eAvg = avg(a.map(x => x.energy));
     const cmp = st.phase === "after";
-    stage.innerHTML = `
-      ${cmp ? `<div class="muted">${st.song + 1}. ${esc(song.title)} – ${esc(song.artist)}</div>` : ""}
+    if (fresh) stage.innerHTML = `
+      ${cmp ? `<div class="eyebrow">${st.song + 1}. ${esc(song.title)} · ${esc(song.artist)}</div>` : `<div class="eyebrow">Na začátku</div>`}
       <h1>${cmp ? "Jak se cítíte po poslechu?" : "Jak se cítíte právě teď?"}</h1>
-      <div class="kpis">
-        ${kpi(`${a.length}/${total}`, "odpovědělo")}
-        ${kpi(fmt(sAvg), "průměrný stres (1–10)", cmp ? delta(sAvg, avg(start.map(x => x.stress))) : "")}
-        ${kpi(fmt(eAvg), "průměrná energie (1–10)", cmp ? delta(eAvg, avg(start.map(x => x.energy)), true) : "")}
-      </div>
-      ${cmp ? `<div class="muted small">Změna oproti začátku aktivity.</div>` : ""}
-      <div class="grid2">
-        <div class="chart"><h3>Rozložení stresu</h3>${histHtml(a.map(x => x.stress), "#f07c7c")}<br></div>
-        ${cloudHtml(a)}
-      </div>`;
+      <div class="row fade">${ringSvg()}
+        <div class="glass kpi"><div class="v" id="kS">–</div><div class="l">průměrný stres (1–5)</div></div>
+        <div class="glass kpi"><div class="v" id="kE">–</div><div class="l">průměrná energie (1–5)</div></div></div>
+      <div class="panels fade"><div class="glass panel"><h3>Rozložení stresu</h3>${histSkel(SCALES.stress)}</div>
+        <div class="glass panel"><h3>Slova</h3><div class="cloud" id="cloud"></div></div></div>`;
+    const a = answers(key), s0 = answers("start");
+    const sA = avg(a.map(x => x.stress)), eA = avg(a.map(x => x.energy));
+    setRing(a.length, total);
+    $("kS").innerHTML = fmt(sA) + (cmp ? delta(sA, avg(s0.map(x => x.stress))) : "");
+    $("kE").innerHTML = fmt(eA) + (cmp ? delta(eA, avg(s0.map(x => x.energy)), true) : "");
+    setHist(a.map(x => x.stress)); setCloud(a); bubbles(key);
     return;
   }
 
   if (st.phase === "preview") {
-    const a = answers(`preview_${st.song}`);
-    stage.innerHTML = `<div class="preview-wrap">
-      <div><img class="cover" src="${esc(song.cover)}" alt=""></div>
-      <div><div class="muted">Skladba ${st.song + 1} z ${songs.length} · zatím neposloucháme</div>
-        <h1 style="font-size:3rem;margin-top:8px">${esc(song.title)}</h1>
-        <div style="font-size:1.4rem" class="muted">${esc(song.artist)}</div>
-        <p style="font-size:1.2rem">Jaký pocit ve vás vyvolává obal a název?</p>
-        <div class="kpis">${kpi(`${a.length}/${total}`, "odpovědělo")}${kpi(fmt(avg(a.map(x => x.feel))), "působí (1 stresuje – 10 uklidňuje)")}</div>
-        <br>${cloudHtml(a)}</div></div>`;
-    return;
-  }
-
-  if (st.phase === "listen" && song.youtube) {
-    const k = "listen_" + st.song;
-    if (stage.dataset.step === k) return; // nepřekreslovat, jinak by se video restartovalo
-    stage.dataset.step = k;
-    const id = ytId(song.youtube);
-    stage.innerHTML = `<div class="muted">Poslech · skladba ${st.song + 1} · ${esc(song.title)} – ${esc(song.artist)}</div>
-      <div class="video"><iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?autoplay=1&rel=0&modestbranding=1&playsinline=1&start=${+song.start || 0}${song.end ? "&end=" + (+song.end) : ""}"
-        title="${esc(song.title)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>
-      <p class="muted center">Zavřete oči, dýchejte zhluboka a jen poslouchejte. Pokud se video nespustí samo, klikněte na něj.</p>`;
+    const key = `preview_${st.song}`;
+    if (fresh) stage.innerHTML = `<div class="preview fade">
+      <img class="cover" src="${esc(song.cover)}" alt="">
+      <div><div class="eyebrow">Skladba ${st.song + 1} z ${songs.length} · zatím neposloucháme</div>
+        <h1 style="font-size:clamp(2.4rem,4.6vw,4rem);margin-top:8px">${esc(song.title)}</h1>
+        <div class="muted" style="font-size:1.5rem">${esc(song.artist)}</div>
+        <p style="font-size:1.3rem;margin:22px 0">Jaký pocit ve vás vyvolává obal a název?</p>
+        <div class="row" style="justify-content:flex-start">${ringSvg()}<div class="glass kpi"><div class="v" id="kF">–</div><div class="l">😣 stresuje 1 – 5 uklidňuje 😌</div></div></div>
+        <div class="glass panel" style="margin-top:20px"><div class="cloud" id="cloud" style="min-height:160px"></div></div></div></div>`;
+    const a = answers(key);
+    setRing(a.length, total);
+    const f = avg(a.map(x => x.feel));
+    $("kF").textContent = f == null ? "–" : `${SCALES.feel.items[Math.round(f) - 1]} ${fmt(f)}`;
+    setCloud(a); bubbles(key);
     return;
   }
 
   if (st.phase === "listen") {
-    if (!listenStart) listenStart = Date.now();
-    stage.innerHTML = `<div class="preview-wrap">
-      <div><img class="cover" src="${esc(song.cover)}" alt=""></div>
-      <div class="center"><div class="muted">Poslech · skladba ${st.song + 1}</div>
-        <h1 style="font-size:3rem">${esc(song.title)}</h1><div class="muted" style="font-size:1.3rem">${esc(song.artist)}</div>
-        <div class="pulse" style="width:200px;height:200px;margin:40px auto"></div>
-        <p style="font-size:1.3rem">Zavřete oči. Nádech… a výdech.</p>
-        <div class="muted" id="timer"></div></div></div>`;
+    if (!fresh) return; // nepřekreslovat, jinak by se video restartovalo
+    if (song.youtube) {
+      const id = ytId(song.youtube);
+      stage.innerHTML = `<div class="eyebrow">Poslech · ${st.song + 1}. ${esc(song.title)} · ${esc(song.artist)}</div>
+        <div class="video fade"><iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?autoplay=1&rel=0&modestbranding=1&playsinline=1&start=${+song.start || 0}${song.end ? "&end=" + (+song.end) : ""}"
+          title="${esc(song.title)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>
+        <p class="muted">Zavřete oči, dýchejte zhluboka a jen poslouchejte. Pokud se video nespustí samo, klikněte na něj.</p>`;
+    } else {
+      listenStart = Date.now();
+      stage.innerHTML = `<div class="eyebrow">Poslech · skladba ${st.song + 1}</div><h1>${esc(song.title)}</h1><div class="muted" style="font-size:1.4rem">${esc(song.artist)}</div>
+        <div class="pulse" style="width:240px;height:240px;margin:30px auto"></div><p style="font-size:1.3rem">Zavřete oči. Nádech… a výdech.</p><div class="muted" id="timer"></div>`;
+    }
     return;
   }
 
-  if (st.phase === "results") renderResults(total);
+  if (st.phase === "results") renderResults(st.song, total, fresh);
 }
 
+function ytId(v) { const m = String(v).match(/(?:v=|youtu\.be\/|embed\/)([A-Za-z0-9_-]{11})/); return m ? m[1] : String(v).trim(); }
+
 setInterval(() => {
-  const t = document.getElementById("timer");
+  const t = $("timer");
   if (t && listenStart) { const s = Math.floor((Date.now() - listenStart) / 1000); t.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; }
 }, 1000);
 
+// ---------- výsledky ----------
 function lineChart(points) {
-  // points: [{label, stress, energy}]
-  const W = 760, H = 300, L = 70, B = 40, T = 24, R = 70;
+  const W = 1000, H = 340, L = 70, B = 46, T = 30, R = 70;
   const x = i => L + (W - L - R) * (points.length === 1 ? .5 : i / (points.length - 1));
-  const y = v => T + (H - T - B) * (1 - (v - 1) / 9);
+  const y = v => T + (H - T - B) * (1 - (v - 1) / 4);
   let g = "";
-  for (let v = 1; v <= 10; v += 3) g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#ffffff15"/><text x="${L - 10}" y="${y(v) + 4}" fill="#9fb0c9" font-size="12" text-anchor="end">${v}</text>`;
+  [1, 2, 3, 4, 5].forEach(v => g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#ffffff18"/><text x="${L - 14}" y="${y(v) + 5}" fill="#d6c3bd" font-size="15" text-anchor="end">${v}</text>`);
   const series = (k, c) => {
     const pts = points.map((p, i) => p[k] == null ? null : [x(i), y(p[k]), p[k]]).filter(Boolean);
-    return `<polyline fill="none" stroke="${c}" stroke-width="4" stroke-linejoin="round" points="${pts.map(p => p[0] + "," + p[1]).join(" ")}"/>` +
-      pts.map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="6" fill="${c}"/><text x="${p[0]}" y="${p[1] - 12}" fill="${c}" font-size="14" font-weight="700" text-anchor="middle">${fmt(p[2])}</text>`).join("");
+    if (!pts.length) return "";
+    const len = 3000;
+    return `<polyline fill="none" stroke="${c}" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" points="${pts.map(p => p[0] + "," + p[1]).join(" ")}" stroke-dasharray="${len}" stroke-dashoffset="${len}"><animate attributeName="stroke-dashoffset" from="${len}" to="0" dur="1.6s" fill="freeze"/></polyline>` +
+      pts.map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="8" fill="${c}"/><text x="${p[0]}" y="${p[1] - 16}" fill="${c}" font-size="18" font-weight="700" text-anchor="middle">${fmt(p[2])}</text>`).join("");
   };
-  const labels = points.map((p, i) => `<text x="${x(i)}" y="${H - 12}" fill="#9fb0c9" font-size="13" text-anchor="middle">${esc(p.label)}</text>`).join("");
-  return `<svg viewBox="0 0 ${W} ${H}" width="100%">${g}${series("stress", "#f07c7c")}${series("energy", "#7aa7f5")}${labels}</svg>`;
+  const labels = points.map((p, i) => `<text x="${x(i)}" y="${H - 14}" fill="#d6c3bd" font-size="15" text-anchor="middle">${esc(p.label)}</text>`).join("");
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%">${g}${series("energy", "#fbbf24")}${series("stress", "#f43f5e")}${labels}</svg>`;
 }
+const short = t => t.length > 16 ? t.slice(0, 15) + "…" : t;
 
-function renderResults(total) {
-  const start = answers("start");
-  const pts = [{ label: "Začátek", stress: avg(start.map(x => x.stress)), energy: avg(start.map(x => x.energy)) }];
-  let rows = "";
-  songs.forEach((s, i) => {
-    const a = answers(`after_${i}`), p = answers(`preview_${i}`);
-    const sa = avg(a.map(x => x.stress)), ea = avg(a.map(x => x.energy));
-    pts.push({ label: s.title.length > 18 ? s.title.slice(0, 17) + "…" : s.title, stress: sa, energy: ea });
-    const top = wordFreq(a).slice(0, 3).map(w => esc(w[0])).join(", ");
-    const topP = wordFreq(p).slice(0, 3).map(w => esc(w[0])).join(", ");
-    rows += `<tr><td><b>${esc(s.title)}</b><div class="muted small">${esc(s.artist)}</div></td>
-      <td>${fmt(avg(p.map(x => x.feel)))}<div class="muted small">${topP}</div></td>
-      <td>${fmt(sa)}${delta(sa, pts[0].stress)}</td><td>${fmt(ea)}${delta(ea, pts[0].energy, true)}</td>
-      <td class="small">${top}</td></tr>`;
-  });
-  stage.innerHTML = `<h1>Výsledky</h1>
-    <div class="kpis">${kpi(total, "účastníků")}${kpi(fmt(pts[0].stress), "stres na začátku")}${kpi(fmt(pts[pts.length - 1].stress), "stres na konci", delta(pts[pts.length - 1].stress, pts[0].stress))}</div>
-    <div class="chart"><div class="legend"><span><i style="background:#f07c7c"></i>průměrný stres</span><span><i style="background:#7aa7f5"></i>průměrná energie</span></div>${lineChart(pts)}</div>
-    <div class="chart"><table><tr><th>Skladba</th><th>Dojem z obalu (1–10)</th><th>Stres po</th><th>Energie po</th><th>Nejčastější slova po</th></tr>${rows}</table>
-    <p class="muted small">Zelená = zlepšení oproti začátku (méně stresu, více energie).</p></div>`;
+function renderResults(part, total, fresh) {
+  if (!fresh) return; // výsledky se nepřekreslují při každé změně
+  const A = analyze(responses());
+  if (part === 0) {
+    const pts = [{ label: "Začátek", ...A.start }, ...A.perSong.map(s => ({ label: short(s.song.title), stress: s.stress, energy: s.energy }))];
+    const pct = A.calmedShare == null ? "–" : Math.round(A.calmedShare * 100) + " %";
+    stage.innerHTML = `<div class="eyebrow">Výsledky · ${A.people} účastníků</div>
+      <div class="fade"><div class="hero-num">${pct}</div><h1 style="margin-top:8px">třídy se během poslechu uklidnilo</h1>
+      <div class="muted">${A.calmed} z ${A.counted} lidí mělo na konci nižší stres než na začátku</div></div>
+      <div class="glass chart fade"><div class="legend"><span><i style="background:#f43f5e"></i>průměrný stres</span><span><i style="background:#fbbf24"></i>průměrná energie</span></div>${lineChart(pts)}</div>`;
+    return;
+  }
+  if (part === 1) {
+    const card = (s, tag, txt) => s ? `<div class="glass winner fade"><img src="${esc(s.song.cover)}" alt="">
+      <div><span class="tag">${tag}</span><h2 style="font-size:2rem">${esc(s.song.title)}</h2><div class="muted" style="font-size:1.2rem">${esc(s.song.artist)}</div>
+      <p style="font-size:1.2rem;margin-bottom:0">${txt}</p></div></div>` : "";
+    stage.innerHTML = `<div class="eyebrow">Výsledky</div><h1>Vítězné skladby</h1>
+      <div class="winners">
+        ${card(A.calmest, "Nejvíc uklidnila", A.calmest ? `Stres klesl průměrně o <b>${fmt(-A.calmest.dStress)}</b> bodu${A.calmest.calmedShare != null ? `, uklidnila ${Math.round(A.calmest.calmedShare * 100)} % třídy` : ""}.` : "")}
+        ${card(A.energizer, "Nejvíc nabila", A.energizer ? `Energie vzrostla průměrně o <b>${fmt(A.energizer.dEnergy)}</b> bodu.` : "")}
+      </div>
+      ${!A.calmest ? `<p class="muted">Zatím málo dat.</p>` : ""}`;
+    return;
+  }
+  // part 2: očekávání vs realita
+  const rows = A.perSong.map(s => {
+    const hl = A.surprise && s.i === A.surprise.i;
+    const w = v => v == null ? 0 : (v / 5 * 100);
+    return `<div class="vs-row ${hl ? "hl" : ""}"><div><b>${esc(s.song.title)}</b><div class="muted small">${esc(s.song.artist)}</div></div>
+      <div class="vs-bars"><div class="vs-bar exp" data-w="${w(s.expected)}"></div><div class="vs-bar act" data-w="${w(s.actual)}"></div></div></div>`;
+  }).join("");
+  const sp = A.surprise;
+  stage.innerHTML = `<div class="eyebrow">Výsledky</div><h1>Očekávání vs. realita</h1>
+    ${sp ? `<p style="font-size:1.3rem;margin:0">Nejvíc nás obal oklamal u <b>${esc(sp.song.title)}</b>: ${sp.surprise > 0 ? "uklidnila víc, než jsme čekali" : "uklidnila míň, než jsme podle obalu čekali"}.</p>` : ""}
+    <div class="glass vs fade"><div class="legend" style="justify-content:flex-start;margin-bottom:8px"><span><i style="background:#ffffff88"></i>jak uklidňující se zdála podle obalu a názvu</span><span><i style="background:#fb923c"></i>jak klidní jsme byli po poslechu</span></div>${rows}</div>`;
+  requestAnimationFrame(() => requestAnimationFrame(() => document.querySelectorAll(".vs-bar").forEach(b => b.style.width = b.dataset.w + "%")));
 }
 
 // ---------- CSV ----------
@@ -262,9 +293,10 @@ function exportCsv() {
     songs.forEach((s, i) => { const p = r[`preview_${i}`] || {}, a = r[`after_${i}`] || {}; row.push(p.feel, p.words, a.stress, a.energy, a.words); });
     lines.push(row.map(q).join(";"));
   });
+  lines.push("", "Škály 1–5. Stres: 1 v pohodě – 5 hodně. Energie: 1 vyčerpaný – 5 nabitý. Dojem z obalu: 1 stresuje – 5 uklidňuje.");
   const blob = new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
-  a.download = `terapie-hudbou-${code}-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
+  a.download = `terapie-hudbou-${code}-${new Date().toLocaleDateString("sv")}.csv`; a.click();
 }
 </script>
 </body>
