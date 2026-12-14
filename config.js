@@ -18,7 +18,7 @@ export const firebaseConfig = {
 // start / end: od které do které sekundy se má video přehrát (nepovinné), např. start: 0, end: 120 = první 2 minuty.
 // Bez youtube se ve fázi Poslech ukáže jen obal a dýchací animace (hudbu pak pusťte jinde).
 export const songs = [
-  { title: "Soul Healer", artist: "The Whistlers", cover: "https://i.ytimg.com/vi/vq-7JkRQIPo/hqdefault.jpg", youtube: "https://www.youtube.com/watch?v=vq-7JkRQIPo" },
+  { title: "Cello Suite No. 1 in G Major", artist: "J. S. Bach", cover: "https://i.ytimg.com/vi/DwHpDOWhkGk/hqdefault.jpg", youtube: "https://www.youtube.com/watch?v=DwHpDOWhkGk", start: 0, end: 120 },
   { title: "Relaxační hudba proti stresu", artist: "Cesta Relaxace Hudba", cover: "https://i.ytimg.com/vi/ZHywXNQcBH4/hqdefault.jpg", youtube: "https://www.youtube.com/watch?v=ZHywXNQcBH4", start: 0, end: 120 },
   { title: "Minecraft", artist: "C418", cover: "https://i.ytimg.com/vi/qq-RGFyaq0U/hqdefault.jpg", youtube: "https://www.youtube.com/watch?v=qq-RGFyaq0U" }
 ];
