@@ -20,7 +20,7 @@ export const firebaseConfig = {
 export const songs = [
   { title: "Soul Healer", artist: "The Whistlers", cover: "https://i.ytimg.com/vi/vq-7JkRQIPo/hqdefault.jpg", youtube: "https://www.youtube.com/watch?v=vq-7JkRQIPo" },
   { title: "Relaxační hudba proti stresu", artist: "Cesta Relaxace Hudba", cover: "https://i.ytimg.com/vi/ZHywXNQcBH4/hqdefault.jpg", youtube: "https://www.youtube.com/watch?v=ZHywXNQcBH4", start: 0, end: 120 },
-  { title: "Here Comes the Sun", artist: "The Beatles", cover: "covers/song3.svg" }
+  { title: "Minecraft", artist: "C418", cover: "https://i.ytimg.com/vi/qq-RGFyaq0U/hqdefault.jpg", youtube: "https://www.youtube.com/watch?v=qq-RGFyaq0U" }
 ];
 
 // ====== 3) TEXTY ======
