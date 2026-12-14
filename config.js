@@ -20,7 +20,8 @@ export const firebaseConfig = {
 export const songs = [
   { title: "Cello Suite No. 1 in G Major", artist: "J. S. Bach", cover: "https://i.ytimg.com/vi/DwHpDOWhkGk/hqdefault.jpg", youtube: "https://www.youtube.com/watch?v=DwHpDOWhkGk", start: 0, end: 120 },
   { title: "Relaxační hudba proti stresu", artist: "Cesta Relaxace Hudba", cover: "https://i.ytimg.com/vi/ZHywXNQcBH4/hqdefault.jpg", youtube: "https://www.youtube.com/watch?v=ZHywXNQcBH4", start: 0, end: 120 },
-  { title: "Minecraft", artist: "C418", cover: "https://i.ytimg.com/vi/qq-RGFyaq0U/hqdefault.jpg", youtube: "https://www.youtube.com/watch?v=qq-RGFyaq0U" }
+  { title: "Minecraft", artist: "C418", cover: "https://i.ytimg.com/vi/qq-RGFyaq0U/hqdefault.jpg", youtube: "https://www.youtube.com/watch?v=qq-RGFyaq0U" },
+  { title: "Bílý šum", artist: "Relaxing White Noise", cover: "https://i.ytimg.com/vi/nMfPqeZjc2c/hqdefault.jpg", youtube: "https://www.youtube.com/watch?v=nMfPqeZjc2c", start: 0, end: 120 }
 ];
 
 // ====== 3) TEXTY ======
