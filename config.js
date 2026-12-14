@@ -14,8 +14,10 @@ export const firebaseConfig = {
 // ====== 2) SKLADBY ======
 // Změňte názvy, interprety a obrázky. Obrázek dejte do složky covers/ (jpg/png/svg)
 // nebo použijte celou https:// adresu obrázku.
+// youtube: odkaz na video (nebo jen jeho ID). Ve fázi Poslech se pak video přehraje přímo na obrazovce moderátora.
+// Bez youtube se ve fázi Poslech ukáže jen obal a dýchací animace (hudbu pak pusťte jinde).
 export const songs = [
-  { title: "Weightless", artist: "Marconi Union", cover: "covers/song1.svg" },
+  { title: "Soul Healer", artist: "The Whistlers", cover: "https://i.ytimg.com/vi/vq-7JkRQIPo/hqdefault.jpg", youtube: "https://www.youtube.com/watch?v=vq-7JkRQIPo" },
   { title: "Experience", artist: "Ludovico Einaudi", cover: "covers/song2.svg" },
   { title: "Here Comes the Sun", artist: "The Beatles", cover: "covers/song3.svg" }
 ];

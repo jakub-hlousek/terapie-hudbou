@@ -110,6 +110,11 @@ function histHtml(values, color) {
   return `<div class="hist">${c.map((n, i) => `<div style="height:${(n / m * 100).toFixed(0)}%;background:${color}" title="${n}"><span>${i + 1}</span></div>`).join("")}</div>`;
 }
 
+function ytId(v) {
+  const m = String(v).match(/(?:v=|youtu\.be\/|embed\/)([A-Za-z0-9_-]{11})/);
+  return m ? m[1] : String(v).trim();
+}
+
 function kpi(v, l, extra = "") { return `<div class="kpi"><div class="v">${v}${extra}</div><div class="l">${l}</div></div>`; }
 function delta(now, before, higherBetter = false) {
   if (now == null || before == null) return "";
@@ -128,6 +133,7 @@ function render() {
 
   const st = steps[stepIndex]; const song = songs[st.song];
   if (st.phase !== "listen") listenStart = null;
+  if (!(st.phase === "listen" && song && song.youtube)) delete stage.dataset.step;
 
   if (st.phase === "lobby") {
     stage.innerHTML = `<h1>${esc(appTitle)}</h1>
@@ -170,6 +176,18 @@ function render() {
         <p style="font-size:1.2rem">Jaký pocit ve vás vyvolává obal a název?</p>
         <div class="kpis">${kpi(`${a.length}/${total}`, "odpovědělo")}${kpi(fmt(avg(a.map(x => x.feel))), "působí (1 stresuje – 10 uklidňuje)")}</div>
         <br>${cloudHtml(a)}</div></div>`;
+    return;
+  }
+
+  if (st.phase === "listen" && song.youtube) {
+    const k = "listen_" + st.song;
+    if (stage.dataset.step === k) return; // nepřekreslovat, jinak by se video restartovalo
+    stage.dataset.step = k;
+    const id = ytId(song.youtube);
+    stage.innerHTML = `<div class="muted">Poslech · skladba ${st.song + 1} · ${esc(song.title)} – ${esc(song.artist)}</div>
+      <div class="video"><iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?autoplay=1&rel=0&modestbranding=1&playsinline=1"
+        title="${esc(song.title)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>
+      <p class="muted center">Zavřete oči, dýchejte zhluboka a jen poslouchejte. Pokud se video nespustí samo, klikněte na něj.</p>`;
     return;
   }
 
