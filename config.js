@@ -15,13 +15,14 @@ export const firebaseConfig = {
 // Změňte názvy, interprety a obrázky. Obrázek dejte do složky covers/ (jpg/png/svg)
 // nebo použijte celou https:// adresu obrázku.
 // youtube: odkaz na video (nebo jen jeho ID). Ve fázi Poslech se pak video přehraje přímo na obrazovce moderátora.
-// start / end: od které do které sekundy se má video přehrát (nepovinné), např. start: 0, end: 120 = první 2 minuty.
+// start / end: od které do které sekundy se má video přehrát (nepovinné), např. start: 0, end: 35 = první 2 minuty.
 // Bez youtube se ve fázi Poslech ukáže jen obal a dýchací animace (hudbu pak pusťte jinde).
 export const songs = [
-  { title: "Cello Suite No. 1 in G Major", artist: "J. S. Bach", cover: "https://i.ytimg.com/vi/DwHpDOWhkGk/hqdefault.jpg", youtube: "https://www.youtube.com/watch?v=DwHpDOWhkGk", start: 0, end: 120 },
-  { title: "Relaxační hudba proti stresu", artist: "Cesta Relaxace Hudba", cover: "https://i.ytimg.com/vi/ZHywXNQcBH4/hqdefault.jpg", youtube: "https://www.youtube.com/watch?v=ZHywXNQcBH4", start: 0, end: 120 },
-  { title: "Minecraft", artist: "C418", cover: "https://i.ytimg.com/vi/qq-RGFyaq0U/hqdefault.jpg", youtube: "https://www.youtube.com/watch?v=qq-RGFyaq0U", start: 0, end: 120 },
-  { title: "Bílý šum", artist: "Relaxing White Noise", cover: "https://i.ytimg.com/vi/nMfPqeZjc2c/hqdefault.jpg", youtube: "https://www.youtube.com/watch?v=nMfPqeZjc2c", start: 0, end: 120 }
+  { title: "Cello Suite No. 1 in G Major", artist: "J. S. Bach", cover: "https://i.ytimg.com/vi/DwHpDOWhkGk/hqdefault.jpg", youtube: "https://www.youtube.com/watch?v=DwHpDOWhkGk", start: 0, end: 35 },
+  { title: "Relaxační hudba proti stresu", artist: "Cesta Relaxace Hudba", cover: "https://i.ytimg.com/vi/ZHywXNQcBH4/hqdefault.jpg", youtube: "https://www.youtube.com/watch?v=ZHywXNQcBH4", start: 0, end: 35 },
+  { title: "Minecraft", artist: "C418", cover: "https://i.ytimg.com/vi/qq-RGFyaq0U/hqdefault.jpg", youtube: "https://www.youtube.com/watch?v=qq-RGFyaq0U", start: 0, end: 35 },
+  { title: "Bílý šum", artist: "Relaxing White Noise", cover: "https://i.ytimg.com/vi/nMfPqeZjc2c/hqdefault.jpg", youtube: "https://www.youtube.com/watch?v=nMfPqeZjc2c", start: 0, end: 35 },
+  { title: "Drink", artist: "Dr. Peacock & D-Frek", cover: "https://i.ytimg.com/vi/QZhSFzs24Jo/hqdefault.jpg", youtube: "https://www.youtube.com/watch?v=QZhSFzs24Jo", start: 35, end: 70 }
 ];
 
 // ====== 3) TEXTY ======
