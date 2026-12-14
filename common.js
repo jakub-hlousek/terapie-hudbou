@@ -1,6 +1,6 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getDatabase, ref, onValue, set, update, remove, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
-import { firebaseConfig, songs, appTitle } from "./config.js";
+import { firebaseConfig, songs, appTitle } from "./config.js?v=3";
 
 export { ref, onValue, set, update, remove, serverTimestamp, songs, appTitle };
 

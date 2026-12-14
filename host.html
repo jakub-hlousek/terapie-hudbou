@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Terapie hudbou – moderátor</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=3">
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 </head>
 <body>
@@ -22,7 +22,7 @@
 </nav>
 <script type="module">
 import { db, configured, ref, onValue, set, serverTimestamp, songs, appTitle,
-  buildSteps, cleanCode, splitWords, esc, SCALES, analyze, avg, fmt, notConfiguredHtml } from "./common.js";
+  buildSteps, cleanCode, splitWords, esc, SCALES, analyze, avg, fmt, notConfiguredHtml } from "./common.js?v=3";
 
 const $ = id => document.getElementById(id);
 const stage = $("stage");
