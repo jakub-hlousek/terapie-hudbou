@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#0d0810">
 <title>Terapie hudbou</title>
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
 <div class="aurora"><i></i><i></i><i></i></div>
@@ -15,7 +15,7 @@
 </div>
 <script type="module">
 import { db, configured, ref, onValue, set, update, serverTimestamp, songs, appTitle,
-  stepKey, cleanCode, splitWords, esc, EMOTIONS, SCALES, analyze, avg, fmt, notConfiguredHtml } from "./common.js?v=3";
+  stepKey, cleanCode, splitWords, esc, EMOTIONS, SCALES, analyze, avg, fmt, CLOSING, PULSE_COLORS, notConfiguredHtml } from "./common.js?v=4";
 
 const app = document.getElementById("app");
 document.getElementById("brand").textContent = appTitle;
@@ -24,6 +24,25 @@ let code = cleanCode(params.get("s"));
 const idKey = () => `mt_pid_${code}`;
 const nameKey = () => `mt_name_${code}`;
 let state = null, myAnswers = {}, sessionExists = null, allResponses = null, allUnsub = null;
+
+// vlastní barva dýchacího kolečka
+function applyPulse(c) { document.body.style.setProperty("--pa", c.a); document.body.style.setProperty("--pb", c.b); }
+function getPulse() { try { return JSON.parse(localStorage.getItem("mt_pulse")) || PULSE_COLORS[0]; } catch (e) { return PULSE_COLORS[0]; } }
+function lighten(hex) { const n = parseInt(hex.slice(1), 16); const m = v => Math.round(v + (255 - v) * .65); return "#" + [n >> 16 & 255, n >> 8 & 255, n & 255].map(m).map(v => v.toString(16).padStart(2, "0")).join(""); }
+applyPulse(getPulse());
+function swatchesHtml() {
+  const cur = getPulse();
+  return `<div class="muted small" style="margin-top:10px">Vyber si barvu svého kolečka</div><div class="swatches">${PULSE_COLORS.map((c, i) =>
+    `<button type="button" data-i="${i}" class="${cur.b === c.b ? "on" : ""}" title="${c.n}" aria-label="${c.n}" style="background:radial-gradient(circle,${c.a},${c.b})"></button>`).join("")}
+    <label title="Vlastní barva" aria-label="Vlastní barva">🎨<input type="color" id="pc" value="${cur.b}"></label></div>`;
+}
+function bindSwatches() {
+  const box = app.querySelector(".swatches"); if (!box) return;
+  const save = c => { try { localStorage.setItem("mt_pulse", JSON.stringify(c)); } catch (e) {} applyPulse(c);
+    box.querySelectorAll("button").forEach(b => b.classList.toggle("on", PULSE_COLORS[b.dataset.i].b === c.b)); };
+  box.onclick = e => { const b = e.target.closest("button"); if (b) save(PULSE_COLORS[b.dataset.i]); };
+  box.querySelector("#pc").oninput = e => save({ n: "vlastní", a: lighten(e.target.value), b: e.target.value });
+}
 
 if (!configured) app.innerHTML = notConfiguredHtml();
 else if (!code) askCode();
@@ -84,14 +103,16 @@ function render() {
   if (app.dataset.form && app.dataset.form !== key) delete app.dataset.form;
 
   if (state.phase === "lobby") {
-    app.innerHTML = `<div class="glass card center fade"><h2>Jsi připojen/a</h2><div class="pulse"></div><p class="muted">Počkej, až moderátor spustí první krok. Zatím se pohodlně posaď a zhluboka se nadechni.</p></div>`;
+    app.innerHTML = `<div class="glass card center fade"><h2>Jsi připojen/a</h2><div class="pulse"></div><p class="muted">Počkej, až moderátor spustí první krok. Zatím se pohodlně posaď a zhluboka se nadechni.</p>${swatchesHtml()}</div>`;
+    bindSwatches();
     return;
   }
   if (state.phase === "listen") {
     if (app.dataset.view === "listen" + state.song) return;
     app.dataset.view = "listen" + state.song;
     app.innerHTML = `<div class="glass card center fade">${coverHtml(song)}<h2 style="margin-top:18px">Teď jen poslouchej</h2>
-      <div class="pulse"></div><p class="muted">Můžeš zavřít oči. Nádech, když se kruh zvětšuje, výdech, když se zmenšuje.</p></div>`;
+      <div class="pulse"></div><p class="muted">Můžeš zavřít oči. Nádech, když se kruh zvětšuje, výdech, když se zmenšuje.</p>${swatchesHtml()}</div>`;
+    bindSwatches();
     return;
   }
   delete app.dataset.view;
@@ -209,7 +230,8 @@ function renderMine() {
     ${surprise && surprise.d !== 0 ? `<div class="me-row"><span class="muted">Nejvíc tě překvapila</span><b>${esc(surprise.s.title)}</b></div>
       <p class="small muted" style="margin:4px 0 0">Podle obalu jsi čekal/a, že ${surprise.d > 0 ? "tě uklidní méně, než nakonec uklidnila" : "tě uklidní víc, než se pak stalo"}.</p>` : ""}
   </div>
-  <div class="glass card fade small"><b>Tip do práce i školy</b><p class="muted" style="margin:.4em 0 0">Uložte si skladbu, která vám pomohla nejvíc, a pusťte si ji na 1–2 minuty se zavřenýma očima před náročným úkolem nebo schůzkou.</p></div>`;
+  <div class="glass card fade"><b>${esc(CLOSING.title)}</b><p class="muted small" style="margin:.5em 0">${esc(CLOSING.text)}</p>
+    <ul class="small" style="margin:0;padding-left:18px">${CLOSING.tips.map(t => `<li>${esc(t)}</li>`).join("")}</ul></div>`;
 }
 
 function spark(pts) {

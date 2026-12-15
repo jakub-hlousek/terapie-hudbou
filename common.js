@@ -1,6 +1,6 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getDatabase, ref, onValue, set, update, remove, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
-import { firebaseConfig, songs, appTitle } from "./config.js?v=3";
+import { firebaseConfig, songs, appTitle } from "./config.js?v=4";
 
 export { ref, onValue, set, update, remove, serverTimestamp, songs, appTitle };
 
@@ -18,6 +18,7 @@ export function buildSteps() {
   steps.push({ phase: "results", song: 0, label: "Výsledky: proměna třídy" });
   steps.push({ phase: "results", song: 1, label: "Výsledky: vítězné skladby" });
   steps.push({ phase: "results", song: 2, label: "Výsledky: očekávání vs. realita" });
+  steps.push({ phase: "results", song: 3, label: "Závěr" });
   return steps;
 }
 
@@ -86,6 +87,21 @@ export function analyze(responses) {
   const surprise = withSur.length ? withSur.reduce((a, b) => Math.abs(b.surprise) > Math.abs(a.surprise) ? b : a) : null;
   return { start, perSong, calmedShare: counted ? calmed / counted : null, calmed, counted, calmest, energizer, surprise, people: people.length };
 }
+
+export const CLOSING = {
+  title: "Každého uklidňuje něco jiného",
+  text: "Na každého působí jiný žánr jinak. Někoho zklidní Bach, jiného bílý šum, a někomu pomůže i tvrdý metal, protože mu dovolí vybít napětí. To ale nic nemění na tom, že hudba může mít pro jednotlivce silný uklidňující efekt. Důležité je najít tu svou.",
+  tips: ["Najdi si svou „klidovou“ skladbu a měj ji po ruce", "Stačí 1–2 minuty poslechu se zavřenýma očima", "Použij ji před zkouškou, prezentací nebo náročnou schůzkou"]
+};
+
+export const PULSE_COLORS = [
+  { n: "Západ slunce", a: "#fbbf24", b: "#f43f5e" },
+  { n: "Levandule", a: "#e9d5ff", b: "#8b5cf6" },
+  { n: "Oceán", a: "#a5f3fc", b: "#2563eb" },
+  { n: "Les", a: "#d9f99d", b: "#16a34a" },
+  { n: "Růže", a: "#fbcfe8", b: "#db2777" },
+  { n: "Měsíc", a: "#ffffff", b: "#64748b" }
+];
 
 export function notConfiguredHtml() {
   return `<div class="card warn"><h2>Chybí napojení na Firebase</h2>

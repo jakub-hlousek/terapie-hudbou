@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Terapie hudbou – moderátor</title>
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 </head>
 <body>
@@ -22,7 +22,7 @@
 </nav>
 <script type="module">
 import { db, configured, ref, onValue, set, serverTimestamp, songs, appTitle,
-  buildSteps, cleanCode, splitWords, esc, SCALES, analyze, avg, fmt, notConfiguredHtml } from "./common.js?v=3";
+  buildSteps, cleanCode, splitWords, esc, SCALES, analyze, avg, fmt, CLOSING, notConfiguredHtml } from "./common.js?v=4";
 
 const $ = id => document.getElementById(id);
 const stage = $("stage");
@@ -264,6 +264,14 @@ function renderResults(part, total, fresh) {
         ${card(A.energizer, "Nejvíc nabila", A.energizer ? `Energie vzrostla průměrně o <b>${fmt(A.energizer.dEnergy)}</b> bodu.` : "")}
       </div>
       ${!A.calmest ? `<p class="muted">Zatím málo dat.</p>` : ""}`;
+    return;
+  }
+  if (part === 3) {
+    const helped = A.perSong.filter(s => s.calmedShare != null && s.calmedShare > 0).length;
+    stage.innerHTML = `<div class="eyebrow">Závěr</div><h1>${esc(CLOSING.title)}</h1>
+      <div class="closing fade"><p>${esc(CLOSING.text)}</p></div>
+      ${A.perSong.some(s => s.calmedShare != null) ? `<div class="glass kpi fade"><div class="v">${helped} z ${songs.length}</div><div class="l">skladeb aspoň někoho z vás uklidnilo</div></div>` : ""}
+      <div class="tips fade">${CLOSING.tips.map((t, i) => `<div class="glass"><b>${i + 1}</b>${esc(t)}</div>`).join("")}</div>`;
     return;
   }
   // part 2: očekávání vs realita
