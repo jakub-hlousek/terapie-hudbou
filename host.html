@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Terapie hudbou – moderátor</title>
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 </head>
 <body>
@@ -17,12 +17,14 @@
   <select id="steps" aria-label="Krok"></select>
   <button id="next" title="Další (šipka vpravo)">Další ▶</button>
   <span class="info" id="info"></span>
+  <button class="ghost" id="report" title="Souhrnná zpráva: tisk/PDF, obrázky grafů, srovnání relací">Zpráva</button>
   <button class="ghost" id="csv" title="Stáhnout data">CSV</button>
   <button class="ghost" id="newSession" title="Nová relace">Nová relace</button>
 </nav>
 <script type="module">
 import { db, configured, ref, onValue, set, serverTimestamp, songs, appTitle,
-  buildSteps, cleanCode, splitWords, esc, SCALES, analyze, avg, fmt, CLOSING, notConfiguredHtml } from "./common.js?v=4";
+  buildSteps, cleanCode, splitWords, esc, SCALES, analyze, avg, fmt, CLOSING, notConfiguredHtml, wordFreq, csvFor, download } from "./common.js?v=5";
+import { rankHeatSvg, heatLegend, THEMES } from "./charts.js?v=5";
 
 const $ = id => document.getElementById(id);
 const stage = $("stage");
@@ -76,6 +78,7 @@ $("newSession").onclick = () => {
   location.href = location.pathname + "?s=" + randomCode();
 };
 $("csv").onclick = exportCsv;
+$("report").onclick = () => window.open(`report.html?s=${code}`, "_blank");
 // lišta se po chvíli bez pohybu myši ztlumí, aby nerušila na projektoru
 let dimT = null;
 const wake = () => { $("dock").classList.remove("dim"); clearTimeout(dimT); dimT = setTimeout(() => { if (!$("dock").matches(":focus-within, :hover")) $("dock").classList.add("dim"); }, 3500); };
@@ -86,11 +89,6 @@ wake();
 const participants = () => Object.keys(data.participants || {});
 const responses = () => data.responses || {};
 const answers = key => Object.values(responses()).map(r => r[key]).filter(Boolean);
-function wordFreq(list) {
-  const m = new Map();
-  list.forEach(a => splitWords(a.words).forEach(w => m.set(w, (m.get(w) || 0) + 1)));
-  return [...m.entries()].sort((a, b) => b[1] - a[1]);
-}
 const COLORS = ["#fbbf24", "#fb923c", "#f43f5e", "#fda4af", "#fff6f1", "#f0abfc"];
 const delta = (now, before, higherBetter = false) => {
   if (now == null || before == null) return "";
@@ -223,89 +221,49 @@ setInterval(() => {
   if (t && listenStart) { const s = Math.floor((Date.now() - listenStart) / 1000); t.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; }
 }, 1000);
 
-// ---------- výsledky ----------
-function lineChart(points) {
-  const W = 1000, H = 340, L = 70, B = 46, T = 30, R = 70;
-  const x = i => L + (W - L - R) * (points.length === 1 ? .5 : i / (points.length - 1));
-  const y = v => T + (H - T - B) * (1 - (v - 1) / 4);
-  let g = "";
-  [1, 2, 3, 4, 5].forEach(v => g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#ffffff18"/><text x="${L - 14}" y="${y(v) + 5}" fill="#d6c3bd" font-size="15" text-anchor="end">${v}</text>`);
-  const series = (k, c) => {
-    const pts = points.map((p, i) => p[k] == null ? null : [x(i), y(p[k]), p[k]]).filter(Boolean);
-    if (!pts.length) return "";
-    const len = 3000;
-    return `<polyline fill="none" stroke="${c}" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" points="${pts.map(p => p[0] + "," + p[1]).join(" ")}" stroke-dasharray="${len}" stroke-dashoffset="${len}"><animate attributeName="stroke-dashoffset" from="${len}" to="0" dur="1.6s" fill="freeze"/></polyline>` +
-      pts.map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="8" fill="${c}"/><text x="${p[0]}" y="${p[1] - 16}" fill="${c}" font-size="18" font-weight="700" text-anchor="middle">${fmt(p[2])}</text>`).join("");
-  };
-  const labels = points.map((p, i) => `<text x="${x(i)}" y="${H - 14}" fill="#d6c3bd" font-size="15" text-anchor="middle">${esc(p.label)}</text>`).join("");
-  return `<svg viewBox="0 0 ${W} ${H}" width="100%">${g}${series("energy", "#fbbf24")}${series("stress", "#f43f5e")}${labels}</svg>`;
+// ---------- výsledky (3 krátké slajdy) ----------
+function cloudHtml(list, max = 18) {
+  const f = wordFreq(list).slice(0, max);
+  if (!f.length) return `<span class="muted" style="font-weight:400;font-size:1.1rem">Žádná slova</span>`;
+  const top = f[0][1]; const ordered = []; f.forEach((x, i) => (i % 2 ? ordered.push(x) : ordered.unshift(x)));
+  return ordered.map(([w, n], i) => `<span style="font-size:${(1 + 2.2 * n / top).toFixed(2)}rem;color:${COLORS[i % COLORS.length]}">${esc(w)}</span>`).join("");
 }
-const short = t => t.length > 16 ? t.slice(0, 15) + "…" : t;
-
 function renderResults(part, total, fresh) {
   if (!fresh) return; // výsledky se nepřekreslují při každé změně
-  const A = analyze(responses());
+  $("bubbles").innerHTML = "";
+  const A = analyze(responses(), data.participants || {});
   if (part === 0) {
-    const pts = [{ label: "Začátek", ...A.start }, ...A.perSong.map(s => ({ label: short(s.song.title), stress: s.stress, energy: s.energy }))];
     const pct = A.calmedShare == null ? "–" : Math.round(A.calmedShare * 100) + " %";
+    const endS = avg(A.endWords.map(x => x.stress));
     stage.innerHTML = `<div class="eyebrow">Výsledky · ${A.people} účastníků</div>
       <div class="fade"><div class="hero-num">${pct}</div><h1 style="margin-top:8px">třídy se během poslechu uklidnilo</h1>
       <div class="muted">${A.calmed} z ${A.counted} lidí mělo na konci nižší stres než na začátku</div></div>
-      <div class="glass chart fade"><div class="legend"><span><i style="background:#f43f5e"></i>průměrný stres</span><span><i style="background:#fbbf24"></i>průměrná energie</span></div>${lineChart(pts)}</div>`;
+      <div class="panels fade">
+        <div class="glass panel"><h3>Na začátku <span class="muted">· stres ${fmt(A.start.stress)}</span></h3><div class="cloud">${cloudHtml(A.startWords)}</div></div>
+        <div class="glass panel"><h3>Na konci <span class="muted">· stres ${fmt(endS)}</span>${delta(endS, A.start.stress)}</h3><div class="cloud">${cloudHtml(A.endWords)}</div></div>
+      </div>`;
     return;
   }
   if (part === 1) {
-    const card = (s, tag, txt) => s ? `<div class="glass winner fade"><img src="${esc(s.song.cover)}" alt="">
-      <div><span class="tag">${tag}</span><h2 style="font-size:2rem">${esc(s.song.title)}</h2><div class="muted" style="font-size:1.2rem">${esc(s.song.artist)}</div>
-      <p style="font-size:1.2rem;margin-bottom:0">${txt}</p></div></div>` : "";
-    stage.innerHTML = `<div class="eyebrow">Výsledky</div><h1>Vítězné skladby</h1>
-      <div class="winners">
-        ${card(A.calmest, "Nejvíc uklidnila", A.calmest ? `Stres klesl průměrně o <b>${fmt(-A.calmest.dStress)}</b> bodu${A.calmest.calmedShare != null ? `, uklidnila ${Math.round(A.calmest.calmedShare * 100)} % třídy` : ""}.` : "")}
-        ${card(A.energizer, "Nejvíc nabila", A.energizer ? `Energie vzrostla průměrně o <b>${fmt(A.energizer.dEnergy)}</b> bodu.` : "")}
-      </div>
-      ${!A.calmest ? `<p class="muted">Zatím málo dat.</p>` : ""}`;
+    const p = A.polar;
+    stage.innerHTML = `<div class="eyebrow">Výsledky</div><h1>Každá skladba působí jinak</h1>
+      ${A.ranking.length ? `<div class="glass chart heat fade">${rankHeatSvg(A, THEMES.dark)}<div class="legend">${heatLegend()}</div></div>
+      ${p ? `<p class="callout fade">⚡ Nejvíc rozdělila třídu <b>${esc(p.song.title)}</b>: u ${p.down} z vás stres klesl, u ${p.up} stoupl${p.same ? `, u ${p.same} se nezměnil` : ""}.</p>` : ""}` : `<p class="muted">Zatím málo dat.</p>`}`;
     return;
   }
-  if (part === 3) {
-    const helped = A.perSong.filter(s => s.calmedShare != null && s.calmedShare > 0).length;
-    stage.innerHTML = `<div class="eyebrow">Závěr</div><h1>${esc(CLOSING.title)}</h1>
-      <div class="closing fade"><p>${esc(CLOSING.text)}</p></div>
-      ${A.perSong.some(s => s.calmedShare != null) ? `<div class="glass kpi fade"><div class="v">${helped} z ${songs.length}</div><div class="l">skladeb aspoň někoho z vás uklidnilo</div></div>` : ""}
-      <div class="tips fade">${CLOSING.tips.map((t, i) => `<div class="glass"><b>${i + 1}</b>${esc(t)}</div>`).join("")}</div>`;
-    return;
-  }
-  // part 2: očekávání vs realita
-  const rows = A.perSong.map(s => {
-    const hl = A.surprise && s.i === A.surprise.i;
-    const w = v => v == null ? 0 : (v / 5 * 100);
-    return `<div class="vs-row ${hl ? "hl" : ""}"><div><b>${esc(s.song.title)}</b><div class="muted small">${esc(s.song.artist)}</div></div>
-      <div class="vs-bars"><div class="vs-bar exp" data-w="${w(s.expected)}"></div><div class="vs-bar act" data-w="${w(s.actual)}"></div></div></div>`;
-  }).join("");
-  const sp = A.surprise;
-  stage.innerHTML = `<div class="eyebrow">Výsledky</div><h1>Očekávání vs. realita</h1>
-    ${sp ? `<p style="font-size:1.3rem;margin:0">Nejvíc nás obal oklamal u <b>${esc(sp.song.title)}</b>: ${sp.surprise > 0 ? "uklidnila víc, než jsme čekali" : "uklidnila míň, než jsme podle obalu čekali"}.</p>` : ""}
-    <div class="glass vs fade"><div class="legend" style="justify-content:flex-start;margin-bottom:8px"><span><i style="background:#ffffff88"></i>jak uklidňující se zdála podle obalu a názvu</span><span><i style="background:#fb923c"></i>jak klidní jsme byli po poslechu</span></div>${rows}</div>`;
-  requestAnimationFrame(() => requestAnimationFrame(() => document.querySelectorAll(".vs-bar").forEach(b => b.style.width = b.dataset.w + "%")));
+  // part 2: typy posluchačů + závěr
+  const T = A.types.filter(t => t.names.length);
+  const namesHtml = n => n.slice(0, 10).map(esc).join(", ") + (n.length > 10 ? ` a dalších ${n.length - 10}` : "");
+  stage.innerHTML = `<div class="eyebrow">Závěr</div><h1>${esc(CLOSING.title)}</h1>
+    ${T.length ? `<div class="types fade">${T.map(t => `<div class="glass type ${t.group === "Beze změny" ? "none" : ""}">
+      <div class="pct">${Math.round(t.share * 100)} %</div><b>${esc(t.group)}</b>
+      <div class="muted small">${t.top ? "nejvíc pomohla: " + esc(t.top) : "stres jim žádná skladba nesnížila"}</div>
+      <div class="names small">${namesHtml(t.names)}</div></div>`).join("")}</div>` : ""}
+    <div class="closing fade"><p>${esc(CLOSING.text)}</p></div>`;
 }
 
-// ---------- CSV ----------
-function exportCsv() {
-  const cols = ["id", "prezdivka", "start_stres", "start_energie", "start_slova"];
-  songs.forEach((s, i) => cols.push(`s${i + 1}_obal_dojem`, `s${i + 1}_obal_slova`, `s${i + 1}_po_stres`, `s${i + 1}_po_energie`, `s${i + 1}_po_slova`));
-  const ids = new Set([...Object.keys(data.participants || {}), ...Object.keys(responses())]);
-  const q = v => { v = v == null ? "" : String(v); return /[";\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
-  const lines = [cols.join(";")];
-  ids.forEach(id => {
-    const r = responses()[id] || {}; const st = r.start || {};
-    const row = [id, (data.participants?.[id]?.name) || "", st.stress, st.energy, st.words];
-    songs.forEach((s, i) => { const p = r[`preview_${i}`] || {}, a = r[`after_${i}`] || {}; row.push(p.feel, p.words, a.stress, a.energy, a.words); });
-    lines.push(row.map(q).join(";"));
-  });
-  lines.push("", "Škály 1–5. Stres: 1 v pohodě – 5 hodně. Energie: 1 vyčerpaný – 5 nabitý. Dojem z obalu: 1 stresuje – 5 uklidňuje.");
-  const blob = new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
-  const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
-  a.download = `terapie-hudbou-${code}-${new Date().toLocaleDateString("sv")}.csv`; a.click();
-}
+// ---------- CSV a zpráva ----------
+function exportCsv() { download(`terapie-hudbou-${code}-${new Date().toLocaleDateString("sv")}.csv`, csvFor(data), "text/csv;charset=utf-8"); }
 </script>
 <script src="trail.js?v=1" defer></script>
 </body>

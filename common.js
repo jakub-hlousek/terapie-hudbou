@@ -1,6 +1,6 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getDatabase, ref, onValue, set, update, remove, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
-import { firebaseConfig, songs, appTitle } from "./config.js?v=4";
+import { firebaseConfig, songs, appTitle } from "./config.js?v=5";
 
 export { ref, onValue, set, update, remove, serverTimestamp, songs, appTitle };
 
@@ -16,9 +16,8 @@ export function buildSteps() {
     steps.push({ phase: "after", song: i, label: `${i + 1}. Po poslechu` });
   });
   steps.push({ phase: "results", song: 0, label: "Výsledky: proměna třídy" });
-  steps.push({ phase: "results", song: 1, label: "Výsledky: vítězné skladby" });
-  steps.push({ phase: "results", song: 2, label: "Výsledky: očekávání vs. realita" });
-  steps.push({ phase: "results", song: 3, label: "Závěr" });
+  steps.push({ phase: "results", song: 1, label: "Výsledky: každá skladba jinak" });
+  steps.push({ phase: "results", song: 2, label: "Závěr: typy posluchačů" });
   return steps;
 }
 
@@ -58,7 +57,7 @@ export const avg = a => { a = a.filter(v => typeof v === "number"); return a.len
 export const fmt = v => v == null ? "–" : v.toFixed(1).replace(".", ",");
 
 // Analytika nad odpověďmi jedné relace
-export function analyze(responses) {
+export function analyze(responses, participants = {}) {
   const people = Object.entries(responses || {});
   const startS = p => p.start?.stress, startE = p => p.start?.energy;
   const perSong = songs.map((song, i) => {
@@ -85,7 +84,63 @@ export function analyze(responses) {
   const energizer = withE.length ? withE.reduce((a, b) => b.dEnergy > a.dEnergy ? b : a) : null;
   const withSur = perSong.filter(s => s.surprise != null);
   const surprise = withSur.length ? withSur.reduce((a, b) => Math.abs(b.surprise) > Math.abs(a.surprise) ? b : a) : null;
-  return { start, perSong, calmedShare: counted ? calmed / counted : null, calmed, counted, calmest, energizer, surprise, people: people.length };
+  // matice člověk × skladba (změna stresu proti začátku), přezdívky smí být vidět
+  const persons = people.filter(([, r]) => r.start).map(([pid, r]) => ({ pid, name: (participants[pid]?.name || "").trim() || "anonym", r }))
+    .sort((a, b) => a.name.localeCompare(b.name, "cs"));
+  perSong.forEach(s => {
+    s.ds = persons.map(p => p.r[`after_${s.i}`] ? p.r[`after_${s.i}`].stress - p.r.start.stress : null);
+    const v = s.ds.filter(d => d != null);
+    s.down = v.filter(d => d < 0).length; s.up = v.filter(d => d > 0).length; s.same = v.filter(d => d === 0).length;
+    const m = avg(v); s.sd = v.length > 1 ? Math.sqrt(avg(v.map(d => (d - m) ** 2))) : 0;
+  });
+  const ranking = perSong.filter(s => s.dStress != null).sort((a, b) => a.dStress - b.dStress || (b.calmedShare ?? 0) - (a.calmedShare ?? 0));
+  const polarCand = perSong.filter(s => s.up > 0 && s.down > 0);
+  const polar = polarCand.length ? polarCand.reduce((a, b) => (Math.min(b.up, b.down) * 10 + b.sd) > (Math.min(a.up, a.down) * 10 + a.sd) ? b : a) : null;
+  // typy posluchačů: skupina skladby, která danému člověku nejvíc snížila stres
+  const typeMap = new Map();
+  persons.forEach((p, k) => {
+    let best = null;
+    perSong.forEach(s => { const d = s.ds[k]; if (d != null && d < 0 && (best == null || d < best.d)) best = { d, s }; });
+    const g = best ? (best.s.song.group || best.s.song.title) : "Beze změny";
+    if (!typeMap.has(g)) typeMap.set(g, { group: g, names: [], songs: new Map() });
+    const t = typeMap.get(g); t.names.push(p.name); if (best) t.songs.set(best.s.song.title, (t.songs.get(best.s.song.title) || 0) + 1);
+  });
+  const types = [...typeMap.values()].map(t => ({ ...t, share: persons.length ? t.names.length / persons.length : 0, top: [...t.songs.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || null }))
+    .sort((a, b) => (a.group === "Beze změny") - (b.group === "Beze změny") || b.names.length - a.names.length);
+  // slova na začátku vs. na konci (poslední vyplněná skladba)
+  const startWords = people.map(([, r]) => r.start).filter(Boolean);
+  const endWords = people.map(([, r]) => { for (let i = songs.length - 1; i >= 0; i--) if (r[`after_${i}`]) return r[`after_${i}`]; return null; }).filter(Boolean);
+  return { start, perSong, calmedShare: counted ? calmed / counted : null, calmed, counted, calmest, energizer, surprise, people: people.length,
+    persons: persons.map(p => p.name), ranking, polar, types, startWords, endWords };
+}
+
+export function wordFreq(list) {
+  const m = new Map();
+  list.forEach(a => splitWords(a.words).forEach(w => m.set(w, (m.get(w) || 0) + 1)));
+  return [...m.entries()].sort((a, b) => b[1] - a[1]);
+}
+
+// CSV pro Excel (středník, BOM)
+export function csvFor(data) {
+  const resp = data.responses || {};
+  const cols = ["id", "prezdivka", "start_stres", "start_energie", "start_slova"];
+  songs.forEach((s, i) => cols.push(`s${i + 1}_obal_dojem`, `s${i + 1}_obal_slova`, `s${i + 1}_po_stres`, `s${i + 1}_po_energie`, `s${i + 1}_po_slova`));
+  const ids = new Set([...Object.keys(data.participants || {}), ...Object.keys(resp)]);
+  const q = v => { v = v == null ? "" : String(v); return /[";\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
+  const lines = [cols.join(";")];
+  ids.forEach(id => {
+    const r = resp[id] || {}; const st = r.start || {};
+    const row = [id, (data.participants?.[id]?.name) || "", st.stress, st.energy, st.words];
+    songs.forEach((s, i) => { const p = r[`preview_${i}`] || {}, a = r[`after_${i}`] || {}; row.push(p.feel, p.words, a.stress, a.energy, a.words); });
+    lines.push(row.map(q).join(";"));
+  });
+  lines.push("", "Škály 1–5. Stres: 1 v pohodě – 5 hodně. Energie: 1 vyčerpaný – 5 nabitý. Dojem z obalu: 1 stresuje – 5 uklidňuje.");
+  return "\ufeff" + lines.join("\r\n");
+}
+export function download(name, content, type) {
+  const blob = content instanceof Blob ? content : new Blob([content], { type });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
 
 export const CLOSING = {

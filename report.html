@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Terapie hudbou – souhrnná zpráva</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root { --ink: #1c1917; --mut: #6b625e; --line: #e7e1dc; --o1: #fb923c; --o2: #f43f5e; --o4: #fbbf24; }
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: #faf7f5; color: var(--ink); font: 16px/1.5 Outfit, system-ui, sans-serif; }
+.page { max-width: 1080px; margin: 0 auto; padding: 36px 24px 80px; }
+header { display: flex; flex-wrap: wrap; gap: 16px; align-items: end; justify-content: space-between; border-bottom: 3px solid; border-image: linear-gradient(90deg, var(--o4), var(--o1), var(--o2)) 1; padding-bottom: 18px; }
+h1 { font-size: 2.3rem; margin: 0; line-height: 1.1; }
+h2 { font-size: 1.35rem; margin: 0 0 4px; }
+.mut { color: var(--mut); }
+.tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+button, .tools input { font: inherit; border-radius: 99px; border: 1.5px solid var(--line); background: #fff; padding: 9px 16px; cursor: pointer; color: var(--ink); }
+button.main { background: linear-gradient(90deg, var(--o1), var(--o2)); color: #fff; border: 0; font-weight: 600; }
+.tools input { width: 9.5em; text-transform: uppercase; cursor: text; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin: 24px 0; }
+.kpi { background: #fff; border: 1px solid var(--line); border-radius: 18px; padding: 16px 18px; }
+.kpi b { display: block; font-size: 2rem; line-height: 1.1; }
+section { background: #fff; border: 1px solid var(--line); border-radius: 20px; padding: 22px; margin: 18px 0; break-inside: avoid; }
+section .head { display: flex; justify-content: space-between; gap: 12px; align-items: start; margin-bottom: 12px; }
+section svg { width: 100%; height: auto; display: block; }
+.legend { display: flex; flex-wrap: wrap; gap: 16px; color: var(--mut); font-size: .9rem; margin-top: 10px; }
+.legend i { display: inline-block; width: 12px; height: 12px; border-radius: 4px; margin-right: 6px; vertical-align: -1px; }
+.png { font-size: .85rem; padding: 6px 12px; white-space: nowrap; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.words { margin: 0; padding: 0; list-style: none; }
+.words li { display: flex; justify-content: space-between; border-bottom: 1px solid var(--line); padding: 4px 0; }
+table { width: 100%; border-collapse: collapse; font-size: .95rem; }
+th, td { text-align: right; padding: 8px 6px; border-bottom: 1px solid var(--line); }
+th:first-child, td:first-child { text-align: left; }
+th { color: var(--mut); font-weight: 600; }
+.good { color: #059669; font-weight: 600; } .bad { color: #e11d48; font-weight: 600; }
+.note { font-size: .95rem; margin: 10px 0 0; }
+@media (max-width: 720px) { .two { grid-template-columns: 1fr; } }
+@media print {
+  body { background: #fff; font-size: 12px; }
+  .tools, .png { display: none !important; }
+  .page { padding: 0; max-width: none; }
+  section, .kpi { border-color: #ddd; }
+  section { padding: 14px; margin: 10px 0; }
+  @page { size: A4; margin: 14mm; }
+}
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <div><div class="mut" id="meta">Načítám…</div><h1>Terapie hudbou: souhrnná zpráva</h1></div>
+    <div class="tools">
+      <button class="main" id="print">Tisk / uložit PDF</button>
+      <button id="csv">CSV</button>
+      <input id="cmpCode" placeholder="kód relace" maxlength="8" aria-label="Kód relace ke srovnání">
+      <button id="cmpGo">Porovnat</button>
+    </div>
+  </header>
+  <div id="out"></div>
+</div>
+<script type="module">
+import { db, configured, ref, onValue, songs, cleanCode, esc, analyze, avg, fmt, wordFreq, csvFor, download, CLOSING, notConfiguredHtml } from "./common.js?v=5";
+import { THEMES, rankHeatSvg, heatLegend, lineSvg, typesSvg, expSvg, compareSvg, svgToPng, STRESS, ENERGY } from "./charts.js?v=5";
+
+const $ = id => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+const code = cleanCode(params.get("s")) || localStorage.getItem("mt_host_code") || "";
+let cmp = cleanCode(params.get("cmp"));
+const th = THEMES.light;
+let data = {}, cmpData = null, cmpUnsub = null;
+const charts = {};
+
+if (!configured) { $("out").innerHTML = notConfiguredHtml(); throw new Error("no config"); }
+if (!code) { $("meta").textContent = "Chybí kód relace (report.html?s=KOD)"; throw new Error("no code"); }
+
+onValue(ref(db, `sessions/${code}`), s => { data = s.val() || {}; render(); });
+function watchCmp() {
+  if (cmpUnsub) { cmpUnsub(); cmpUnsub = null; cmpData = null; }
+  if (!cmp || cmp === code) { cmp = ""; render(); return; }
+  $("cmpCode").value = cmp;
+  cmpUnsub = onValue(ref(db, `sessions/${cmp}`), s => { cmpData = s.val() || {}; render(); });
+}
+watchCmp();
+
+$("print").onclick = () => window.print();
+$("csv").onclick = () => download(`terapie-hudbou-${code}.csv`, csvFor(data), "text/csv;charset=utf-8");
+$("cmpGo").onclick = () => { cmp = cleanCode($("cmpCode").value); params.set("s", code); cmp ? params.set("cmp", cmp) : params.delete("cmp"); history.replaceState(null, "", "?" + params); watchCmp(); };
+$("cmpCode").onkeydown = e => { if (e.key === "Enter") $("cmpGo").click(); };
+$("out").addEventListener("click", async e => {
+  const b = e.target.closest("[data-png]"); if (!b) return;
+  const svg = charts[b.dataset.png]; if (!svg) return;
+  b.disabled = true;
+  try { download(`terapie-hudbou-${code}-${b.dataset.png}.png`, await svgToPng(svg.replace(/<svg[^>]*>/, m => m + `<rect width="100%" height="100%" fill="#fff"/>`), 2)); }
+  catch (err) { alert("Obrázek se nepovedlo vytvořit."); }
+  b.disabled = false;
+});
+
+const pct = v => v == null ? "–" : Math.round(v * 100) + " %";
+const sg = (v, higherBetter = false) => v == null ? "–" : `<span class="${(higherBetter ? v >= 0 : v <= 0) ? "good" : "bad"}">${v > 0 ? "+" : ""}${fmt(v)}</span>`;
+function sec(id, title, sub, svg, extra = "") {
+  charts[id] = svg;
+  return `<section><div class="head"><div><h2>${title}</h2>${sub ? `<div class="mut">${sub}</div>` : ""}</div>${svg ? `<button class="png" data-png="${id}">Uložit PNG</button>` : ""}</div>${svg || `<p class="mut">Zatím málo dat.</p>`}${extra}</section>`;
+}
+function kpis(A) {
+  const endS = avg(A.endWords.map(x => x.stress)), endE = avg(A.endWords.map(x => x.energy));
+  return { endS, endE, html: `<div class="kpis">
+    <div class="kpi"><b>${A.people}</b><span class="mut">účastníků</span></div>
+    <div class="kpi"><b>${pct(A.calmedShare)}</b><span class="mut">se uklidnilo (${A.calmed} z ${A.counted})</span></div>
+    <div class="kpi"><b>${fmt(A.start.stress)} → ${fmt(endS)}</b><span class="mut">průměrný stres začátek → konec</span></div>
+    <div class="kpi"><b>${fmt(A.start.energy)} → ${fmt(endE)}</b><span class="mut">průměrná energie začátek → konec</span></div></div>` };
+}
+
+function render() {
+  const A = analyze(data.responses || {}, data.participants || {});
+  const K = kpis(A);
+  const created = Object.values(data.participants || {}).map(p => p.joined).filter(Boolean).sort()[0];
+  $("meta").textContent = `Relace ${code}${created ? " · " + new Date(created).toLocaleDateString("cs-CZ") : ""} · škály 1–5`;
+  const pts = [{ label: "Začátek", ...A.start }, ...A.perSong.map(s => ({ label: s.song.title, stress: s.stress, energy: s.energy }))];
+  const p = A.polar;
+  const fw = list => { const f = wordFreq(list).slice(0, 10); return f.length ? `<ul class="words">${f.map(([w, n]) => `<li><span>${esc(w)}</span><span class="mut">${n}×</span></li>`).join("")}</ul>` : `<p class="mut">Žádná slova</p>`; };
+  let h = K.html;
+  h += sec("prubeh", "Průběh stresu a energie", "Průměr třídy na začátku a po každé skladbě", A.people ? lineSvg(pts, th) : "",
+    `<div class="legend"><span><i style="background:${STRESS}"></i>stres</span><span><i style="background:${ENERGY}"></i>energie</span></div>`);
+  h += sec("skladby", "Žebříček skladeb a reakce jednotlivců", "Seřazeno podle průměrné změny stresu proti začátku; každý čtvereček je jeden účastník",
+    rankHeatSvg(A, th), `<div class="legend">${heatLegend()}</div>${p ? `<p class="note">⚡ Nejvíc rozdělila třídu <b>${esc(p.song.title)}</b>: u ${p.down} z vás stres klesl, u ${p.up} stoupl${p.same ? `, u ${p.same} se nezměnil` : ""}.</p>` : ""}`);
+  h += sec("typy", "Typy posluchačů", "Podle skupiny skladeb, která danému člověku nejvíc snížila stres", typesSvg(A, th),
+    A.types.length ? `<p class="note mut">${A.types.map(t => `<b>${esc(t.group)}:</b> ${t.names.map(esc).join(", ")}`).join("<br>")}</p>` : "");
+  h += sec("ocekavani", "Očekávání vs. realita", "Šedě: jak uklidňující se skladba zdála podle obalu a názvu. Oranžově: jak klidní byli lidé po poslechu (6 − stres).", A.people ? expSvg(A, th) : "",
+    A.surprise ? `<p class="note">Největší rozdíl: <b>${esc(A.surprise.song.title)}</b> (${A.surprise.surprise > 0 ? "uklidnila víc, než se čekalo" : "uklidnila míň, než se čekalo"}).</p>` : "");
+  h += `<section><h2>Slova na začátku a na konci</h2><div class="two"><div><div class="mut">Na začátku</div>${fw(A.startWords)}</div><div><div class="mut">Po poslední skladbě</div>${fw(A.endWords)}</div></div></section>`;
+  h += `<section><h2>Přehled skladeb</h2><table><thead><tr><th>Skladba</th><th>Dojem z obalu</th><th>Stres po</th><th>Δ stres</th><th>Energie po</th><th>Δ energie</th><th>Uklidnila</th><th>Odpovědí</th></tr></thead><tbody>
+    ${A.perSong.map(s => `<tr><td><b>${esc(s.song.title)}</b><br><span class="mut">${esc(s.song.artist)}</span></td><td>${fmt(s.expected)}</td><td>${fmt(s.stress)}</td><td>${sg(s.dStress)}</td><td>${fmt(s.energy)}</td><td>${sg(s.dEnergy, true)}</td><td>${pct(s.calmedShare)}</td><td>${s.n}</td></tr>`).join("")}
+    </tbody></table></section>`;
+  if (cmp) {
+    if (!cmpData) h += `<section><h2>Srovnání s relací ${esc(cmp)}</h2><p class="mut">Načítám…</p></section>`;
+    else {
+      const B = analyze(cmpData.responses || {}, cmpData.participants || {}), KB = kpis(B);
+      const row = (l, a, b) => `<tr><td>${l}</td><td>${a}</td><td>${b}</td></tr>`;
+      h += sec("srovnani", `Srovnání: ${esc(code)} vs. ${esc(cmp)}`, "Průměrná změna stresu po každé skladbě (vlevo = uklidnění)",
+        B.people ? compareSvg(A, B, code, cmp, th) : "",
+        `<div class="legend"><span><i style="background:#fb923c"></i>${esc(code)}</span><span><i style="background:#8b5cf6"></i>${esc(cmp)}</span></div>
+        <table style="margin-top:14px"><thead><tr><th></th><th>${esc(code)}</th><th>${esc(cmp)}</th></tr></thead><tbody>
+        ${row("Účastníků", A.people, B.people)}${row("Uklidnilo se", pct(A.calmedShare), pct(B.calmedShare))}
+        ${row("Stres začátek → konec", `${fmt(A.start.stress)} → ${fmt(K.endS)}`, `${fmt(B.start.stress)} → ${fmt(KB.endS)}`)}
+        ${row("Nejvíc uklidnila", esc(A.ranking[0]?.song.title || "–"), esc(B.ranking[0]?.song.title || "–"))}
+        ${row("Nejvíc rozdělila", esc(A.polar?.song.title || "–"), esc(B.polar?.song.title || "–"))}</tbody></table>`);
+    }
+  }
+  h += `<section><h2>${esc(CLOSING.title)}</h2><p style="margin:0">${esc(CLOSING.text)}</p></section>`;
+  $("out").innerHTML = h;
+}
+</script>
+</body>
+</html>

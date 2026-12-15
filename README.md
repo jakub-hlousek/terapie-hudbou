@@ -38,3 +38,6 @@ Poznámka: appka nemá přihlašování moderátora, kdo zná adresu `host.html`
 ## Novinky
 - Závěrečný slajd „Každého uklidňuje něco jiného“ (projektor i mobil)
 - Účastník si může vybrat barvu pulzujícího kolečka (uloží se v prohlížeči)
+- Rozbor na projektoru ve 3 slajdech: proměna třídy (slova na začátku a na konci), žebříček skladeb s heatmapou jednotlivců a skladbou, která nejvíc rozdělila třídu, typy posluchačů se závěrem
+- Tlačítko Zpráva: report.html?s=KOD pro tisk/PDF, PNG grafů, CSV a srovnání s jinou relací (?cmp=KOD)
+- Skupiny skladeb pro typy posluchačů nastavíte v config.js (pole group)
