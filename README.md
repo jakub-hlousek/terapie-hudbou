@@ -34,3 +34,7 @@ V `config.js` upravte pole `songs` (název, interpret, obrázek). Obrázek nahra
 5. Na konci stáhněte **CSV**. Tlačítko **Nová relace** založí nový kód (např. pro další skupinu); stará data zůstanou ve Firebase.
 
 Poznámka: appka nemá přihlašování moderátora, kdo zná adresu `host.html` a kód relace, může přepínat kroky. Pro třídu to stačí.
+
+## Novinky
+- Závěrečný slajd „Každého uklidňuje něco jiného“ (projektor i mobil)
+- Účastník si může vybrat barvu pulzujícího kolečka (uloží se v prohlížeči)
